@@ -85,6 +85,15 @@ def load_features(paths):
 def load_or_build(df, model_name=MODEL_NAME, data_dir=DATA_DIR, kv=None, force=False):
     """Devuelve (X, n_total, n_used, oov) para las filas de df, en su mismo orden.
 
+    X es la matriz de vectores de documento: una fila por proyecto y una columna por cada dimensión del embedding
+    (300 en GloVe-300). Es la entrada que usarán el clasificador y el MLP.
+    La fila i es el vector del proyecto que ocupa la posición i en df. Es la media de los vectores GloVe de las palabras de su summary,
+    tras tokenizar y quitar stopwords.
+    Cada columna es una dimensión del embedding. Ninguna tiene significado individual, no corresponde a una palabra como en TF-IDF.
+    Un documento sin tokens válidos (había uno) tiene una fila de ceros.
+
+    Por ejemplo, la fila 0 podría ser [-0.12, 0.31, 0.05, ..., 0.22], con 300 números
+
     Si los ficheros existen y sus projectID coinciden con los de df, los carga
     (segundos). Si no, descarga el modelo, calcula la matriz y la guarda.
     kv: vectores ya cargados (opcional); si es None se descargan con gensim.
