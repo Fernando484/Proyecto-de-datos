@@ -15,10 +15,13 @@ Prueba rápida (desde la raíz del repo):  python src/mlp_w2v.py
 """
 import copy
 import random
-
+import argparse
+import ast
 import numpy as np
 import pandas as pd
 import torch
+import json
+from pathlib import Path
 from sklearn.metrics import f1_score
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
@@ -219,65 +222,134 @@ def predict_proba(model, X, device=None, batch_size=2048):
             salidas.append(torch.softmax(model(xb), dim=1).cpu().numpy())
     return np.concatenate(salidas)
 
+# ---------------------------------------------------------------------------
+# Selección de hiperparámetros
+# ---------------------------------------------------------------------------
+# Espacio de búsqueda: 4 * 3 * 3 * 3 * 3 = 324 combinaciones.
+SEARCH_SPACE = {
+    "hidden": [(256,), (512,), (512, 256), (1024, 512)],  # capacidad de la red
+    "dropout": [0.1, 0.3, 0.5],                           # regularización
+    "lr": [1e-3, 3e-4, 1e-4],                             # tamaño del paso
+    "weight_decay": [0.0, 1e-4, 1e-2],                    # penalización de pesos grandes
+    "batch_size": [128, 256, 512],                        # ejemplos por paso
+}
+# hidden: Número y tamaño de las capas: más capacidad cuanto mayor
+# dropout: Fracción de neuronas apagadas: más regularización cuanto mayor
+# lr: Tamaño del paso
+# weight_decay: Penalización a los pesos grandes
+# batch_size: Ejemplos por paso
+HP_NAMES = list(SEARCH_SPACE)
 
-def random_search(X_train, y_train, X_val, y_val, n_classes, n_trials=20, seed=42):
+
+def _cfg_from_row(row):
+    """Convierte una fila del DataFrame de búsqueda en un dict de argumentos para fit()
+    (con tipos de Python; si 'hidden' vino de un CSV es un texto y se vuelve a tupla)."""
+    hidden = row["hidden"]
+    if isinstance(hidden, str):
+        hidden = ast.literal_eval(hidden)
+    return {
+        "hidden": tuple(hidden),
+        "dropout": float(row["dropout"]),
+        "lr": float(row["lr"]),
+        "weight_decay": float(row["weight_decay"]),
+        "batch_size": int(row["batch_size"]),
+    }
+
+
+def random_search(X_train, y_train, X_val, y_val, n_classes, n_trials=20, seed=42,
+                  space=None, **fit_kwargs):
     """Búsqueda aleatoria. Elige SOLO con validación. Devuelve un DataFrame ordenado.
-    Para cada intento, elige al azar un valor de cada hiperparámetro (rng.choice),
-    entrena una red entera con fit y anota el mejor macro-F1 de validación.
-    Devuelve una tabla ordenada de mejor a peor."""
+
+    Cada intento sortea una combinación (sin repetir), entrena una red completa con
+    fit (con early stopping) y anota su mejor macro-F1 de validación.
+    fit_kwargs se pasa a fit (p. ej. max_epochs=5 para una prueba rápida).
+    """
+    space = space or SEARCH_SPACE
     rng = random.Random(seed)
-    space = {
-        "hidden": [(256,), (512,), (512, 256), (1024, 512)],
-        "dropout": [0.1, 0.3, 0.5],
-        "lr": [1e-3, 3e-4, 1e-4],
-        "weight_decay": [0.0, 1e-4, 1e-2],
-        "batch_size": [128, 256, 512],
-    }   
-    # hidden: Número y tamaño de las capas: más capacidad cuanto mayor
-    # dropout: Fracción de neuronas apagadas: más regularización cuanto mayor
-    # lr: Tamaño del paso
-    # weight_decay: Penalización a los pesos grandes
-    # batch_size: Ejemplos por paso
+    n_total = int(np.prod([len(v) for v in space.values()]))
+    n_trials = min(n_trials, n_total)
+
+    vistos = set()
     filas = []
-    for t in range(n_trials):
-        cfg = {}
-        for nombre, opciones in space.items():
-            cfg[nombre] = rng.choice(opciones)
+    while len(filas) < n_trials:
+        cfg = {nombre: rng.choice(opciones) for nombre, opciones in space.items()}
+        clave = tuple(str(cfg[k]) for k in space)
+        if clave in vistos:
+            continue
+        vistos.add(clave)
+
         _, history, best_epoch = fit(X_train, y_train, X_val, y_val, n_classes,
-                                     seed=seed, verbose=False, **cfg)
+                                     seed=seed, verbose=False, **cfg, **fit_kwargs)
         fila = dict(cfg)
         fila["best_epoch"] = best_epoch
         fila["val_macro_f1"] = max(history["val_macro_f1"])
         filas.append(fila)
-        print(f"[{t + 1}/{n_trials}] {fila}")
+        print(f"[{len(filas)}/{n_trials}] {fila}")
     return pd.DataFrame(filas).sort_values("val_macro_f1", ascending=False).reset_index(drop=True)
 
 
-if __name__ == "__main__":
+def refine_top_k(search_df, X_train, y_train, X_val, y_val, n_classes,
+                 top_k=3, seeds=(0, 1, 2), **fit_kwargs):
+    """Re-entrena las top_k mejores configuraciones con varias semillas y devuelve una
+    tabla con la media y la desviación del macro-F1 de validación.
+
+    Motivo: con una sola semilla, la diferencia entre las mejores configuraciones puede
+    ser ruido de inicialización. Elegir por la media de varias semillas es más robusto.
+    """
+    filas = []
+    for i in range(min(top_k, len(search_df))):
+        cfg = _cfg_from_row(search_df.iloc[i])
+        scores = []
+        for sd in seeds:
+            _, history, _ = fit(X_train, y_train, X_val, y_val, n_classes,
+                                seed=sd, verbose=False, **cfg, **fit_kwargs)
+            scores.append(max(history["val_macro_f1"]))
+        fila = dict(cfg)
+        fila["val_f1_mean"] = float(np.mean(scores))
+        fila["val_f1_std"] = float(np.std(scores))
+        filas.append(fila)
+        print(f"[refino {i + 1}/{top_k}] {cfg}  F1 = {np.mean(scores):.4f} ± {np.std(scores):.4f}")
+    return pd.DataFrame(filas).sort_values("val_f1_mean", ascending=False).reset_index(drop=True)
+
+
+# ---------------------------------------------------------------------------
+# Pipeline completo (solo usa train y val)
+# ---------------------------------------------------------------------------
+REPRESENTACION = "w2v_glove300"
+MODELO = "mlp"
+
+
+def run(nivel=2, n_trials=20, refine=True):
+    """Nivel 2: busca hiperparámetros, elige la mejor config y la guarda en JSON.
+    Nivel 1: reutiliza esa config (el plan pide repetir la mejor configuración).
+    En ambos casos reentrena con la config elegida y guarda predicciones y métricas de VAL.
+    El conjunto de test NO se toca."""
     from sklearn.preprocessing import StandardScaler
-    from config import SPLITS_PATH, SEED
+    from config import SPLITS_PATH, SEED, RESULTS_DIR
     from labels import normalizar_datos
     from w2v_features import load_or_build
-    from eval import evaluate
+    from eval import save_results
 
+    out_dir = Path(RESULTS_DIR)
+    
     df, _ = normalizar_datos()
-    # X, _, _, _ = load_or_build(df, model_name="word2vec-google-news-300")
-
     X, _, _, _ = load_or_build(df)
 
     s = np.load(SPLITS_PATH)
     # Compara los ids de df y splits.npz para ver que sean idénticos y están en el mismo orden y si no termina el programa
-    assert (df["projectID"].to_numpy() == s["project_ids"]).all()   
+    assert (df["projectID"].to_numpy() == s["project_ids"]).all()
     train_idx, val_idx = s["train_idx"], s["val_idx"]
 
-    y_idx, classes = encode_labels(df["y2"].to_numpy(), df["y2"].to_numpy())
+    col = "y2" if nivel == 2 else "y1"
+    y_idx, classes = encode_labels(df[col].to_numpy(), df[col].to_numpy())
+
     """
     y_idx contiene las 31982 etiquetas (una por proyecto) numeradas de 0 a 38
-    classes contiene las 39 etiquetas reales ordenadas --> [ 33  35  37  39  41  43  45  47  49  51  53  57  59  61  63  65  67  69
+    classes contiene las 39 etiquetas (si es nivel 2) reales ordenadas --> [ 33  35  37  39  41  43  45  47  49  51  53  57  59  61  63  65  67  69
                                                             71  73  75  77  79  81  83  87  89  91  93  97  99 101 103 105 107 109
                                                             111 113 115]
     """
-
+    
     """
     A continuación se estandariza, las 300 dimensiones de GloVe tienen escalas distintas, y las redes neuronales
     y la regresión regularizada se entrenan peor con entradas de magnitudes muy diferentes.
@@ -285,21 +357,135 @@ if __name__ == "__main__":
     La media y la desviación son parámetros estimados a partir de los datos. Si los calcularamos con todos los proyectos,
     usaríamos información de validación y de test para decidir cómo se transforma el entrenamiento, por eso se calcula sobre train.
     """
+
+    n_classes = len(classes)
+
     scaler = StandardScaler().fit(X[train_idx])          # SOLO train
     X_train = scaler.transform(X[train_idx])
     X_val = scaler.transform(X[val_idx])
+    y_train, y_val = y_idx[train_idx], y_idx[val_idx]
 
-    model, history, best_epoch = fit(X_train, y_idx[train_idx], X_val, y_idx[val_idx],
-                                     n_classes=len(classes), seed=SEED)
+    best_cfg_path = out_dir / "mlp_w2v_best_cfg.json"
+
+    if nivel == 2:
+        # 1) búsqueda aleatoria (una semilla)
+        search = random_search(X_train, y_train, X_val, y_val, n_classes,
+                               n_trials=n_trials, seed=SEED)
+        search.to_csv(out_dir / "mlp_w2v_search_nivel2.csv", index=False)
+
+        # 2) refino de las mejores con varias semillas
+        if refine:
+            refined = refine_top_k(search, X_train, y_train, X_val, y_val, n_classes,
+                                   top_k=3, seeds=(SEED, SEED + 1, SEED + 2))
+            refined.to_csv(out_dir / "mlp_w2v_refine_nivel2.csv", index=False)
+            best_cfg = _cfg_from_row(refined.iloc[0])
+        else:
+            best_cfg = _cfg_from_row(search.iloc[0])
+
+        with open(best_cfg_path, "w", encoding="utf-8") as f:
+            json.dump(best_cfg, f, indent=2)
+        print("Mejor configuración (nivel 2):", best_cfg)
+    else:
+        if not best_cfg_path.exists():
+            raise FileNotFoundError("Primero ejecuta el nivel 2 (python src/mlp_w2v.py --nivel 2)")
+        with open(best_cfg_path, encoding="utf-8") as f:
+            best_cfg = _cfg_from_row(json.load(f))
+        print("Configuración reutilizada del nivel 2:", best_cfg)
+
+    # 3) reentrenamiento final con la config elegida (pesos de la mejor época)
+    model, history, best_epoch = fit(X_train, y_train, X_val, y_val, n_classes,
+                                     seed=SEED, verbose=False, **best_cfg)
     pred = predict_proba(model, X_val).argmax(axis=1)
-    res = evaluate(classes[y_idx[val_idx]], classes[pred])
-    print(f"MLP por defecto (val): macro-F1 {res['macro_f1']:.4f}, accuracy {res['accuracy']:.4f}, "
-          f"mejor época {best_epoch}")
+
+    # 4) guardar resultados de VALIDACIÓN (formato común) e historial para las curvas
+    res = save_results(REPRESENTACION, MODELO, nivel, "val",
+                       df["projectID"].to_numpy()[val_idx],
+                       classes[y_val], classes[pred], results_dir=out_dir)
+    with open(out_dir / f"mlp_w2v_history_nivel{nivel}.json", "w", encoding="utf-8") as f:
+        json.dump({**history, "best_epoch": best_epoch, "cfg": {**best_cfg, "hidden": list(best_cfg["hidden"])}}, f)
+
+    print(f"MLP nivel {nivel} (val): macro-F1 {res['macro_f1']:.4f}, "
+          f"accuracy {res['accuracy']:.4f}, mejor época {best_epoch}")
+    return model, history, best_cfg
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--nivel", type=int, choices=(1, 2), default=2)
+    ap.add_argument("--trials", type=int, default=20)
+    ap.add_argument("--no-refine", action="store_true", help="salta el refino con varias semillas")
+    args = ap.parse_args()
+    run(nivel=args.nivel, n_trials=args.trials, refine=not args.no_refine)
+
+    """Salida nivel 2:
+[1/20] {'hidden': (256,), 'dropout': 0.1, 'lr': 0.0001, 'weight_decay': 0.0001, 'batch_size': 128, 'best_epoch': 34, 'val_macro_f1': 0.3051437808735301}
+[2/20] {'hidden': (512,), 'dropout': 0.1, 'lr': 0.0001, 'weight_decay': 0.0, 'batch_size': 512, 'best_epoch': 90, 'val_macro_f1': 0.31550684830794856}
+[3/20] {'hidden': (256,), 'dropout': 0.5, 'lr': 0.0003, 'weight_decay': 0.0, 'batch_size': 128, 'best_epoch': 55, 'val_macro_f1': 0.3224432334531134}
+[4/20] {'hidden': (256,), 'dropout': 0.1, 'lr': 0.001, 'weight_decay': 0.01, 'batch_size': 512, 'best_epoch': 37, 'val_macro_f1': 0.31569169854533957}
+[5/20] {'hidden': (256,), 'dropout': 0.5, 'lr': 0.001, 'weight_decay': 0.01, 'batch_size': 512, 'best_epoch': 55, 'val_macro_f1': 0.322344117482858}
+[6/20] {'hidden': (1024, 512), 'dropout': 0.1, 'lr': 0.0003, 'weight_decay': 0.01, 'batch_size': 256, 'best_epoch': 26, 'val_macro_f1': 0.32545080857540903}
+[7/20] {'hidden': (256,), 'dropout': 0.1, 'lr': 0.0001, 'weight_decay': 0.0001, 'batch_size': 256, 'best_epoch': 92, 'val_macro_f1': 0.31541884683846494}
+[8/20] {'hidden': (512, 256), 'dropout': 0.1, 'lr': 0.001, 'weight_decay': 0.0001, 'batch_size': 128, 'best_epoch': 19, 'val_macro_f1': 0.3098812614359949}
+[9/20] {'hidden': (256,), 'dropout': 0.3, 'lr': 0.001, 'weight_decay': 0.0001, 'batch_size': 256, 'best_epoch': 27, 'val_macro_f1': 0.32105719755958606}
+[10/20] {'hidden': (512, 256), 'dropout': 0.1, 'lr': 0.0001, 'weight_decay': 0.0001, 'batch_size': 512, 'best_epoch': 60, 'val_macro_f1': 0.3090876104682814}
+[11/20] {'hidden': (256,), 'dropout': 0.3, 'lr': 0.001, 'weight_decay': 0.01, 'batch_size': 256, 'best_epoch': 27, 'val_macro_f1': 0.3196162486157972}
+[12/20] {'hidden': (512, 256), 'dropout': 0.5, 'lr': 0.001, 'weight_decay': 0.01, 'batch_size': 128, 'best_epoch': 42, 'val_macro_f1': 0.29622336411073735}
+[13/20] {'hidden': (256,), 'dropout': 0.5, 'lr': 0.001, 'weight_decay': 0.0001, 'batch_size': 128, 'best_epoch': 40, 'val_macro_f1': 0.3214360433063954}
+[14/20] {'hidden': (512,), 'dropout': 0.1, 'lr': 0.0003, 'weight_decay': 0.0001, 'batch_size': 256, 'best_epoch': 32, 'val_macro_f1': 0.3279476375251417}
+[15/20] {'hidden': (512, 256), 'dropout': 0.1, 'lr': 0.0003, 'weight_decay': 0.0001, 'batch_size': 128, 'best_epoch': 23, 'val_macro_f1': 0.3195131786841118}
+[16/20] {'hidden': (512, 256), 'dropout': 0.5, 'lr': 0.0001, 'weight_decay': 0.01, 'batch_size': 128, 'best_epoch': 66, 'val_macro_f1': 0.30272547357782453}
+[17/20] {'hidden': (512,), 'dropout': 0.5, 'lr': 0.0001, 'weight_decay': 0.0, 'batch_size': 128, 'best_epoch': 83, 'val_macro_f1': 0.3241337878223538}
+[18/20] {'hidden': (1024, 512), 'dropout': 0.3, 'lr': 0.0003, 'weight_decay': 0.01, 'batch_size': 512, 'best_epoch': 19, 'val_macro_f1': 0.31119715687027355}
+[19/20] {'hidden': (512,), 'dropout': 0.5, 'lr': 0.0003, 'weight_decay': 0.0, 'batch_size': 128, 'best_epoch': 31, 'val_macro_f1': 0.3224025102965285}
+[20/20] {'hidden': (256,), 'dropout': 0.3, 'lr': 0.0003, 'weight_decay': 0.0001, 'batch_size': 128, 'best_epoch': 27, 'val_macro_f1': 0.31477296267015836}
+[refino 1/3] {'hidden': (512,), 'dropout': 0.1, 'lr': 0.0003, 'weight_decay': 0.0001, 'batch_size': 256}  F1 = 0.3219 ± 0.0043
+[refino 2/3] {'hidden': (1024, 512), 'dropout': 0.1, 'lr': 0.0003, 'weight_decay': 0.01, 'batch_size': 256}  F1 = 0.3219 ± 0.0030
+[refino 3/3] {'hidden': (512,), 'dropout': 0.5, 'lr': 0.0001, 'weight_decay': 0.0, 'batch_size': 128}  F1 = 0.3224 ± 0.0028
+Mejor configuración (nivel 2): {'hidden': (512,), 'dropout': 0.5, 'lr': 0.0001, 'weight_decay': 0.0, 'batch_size': 128}
+MLP nivel 2 (val): macro-F1 0.3241, accuracy 0.4198, mejor época 83
+    """
+
+"""
+Salida nivel 1:
+
+Configuración reutilizada del nivel 2: {'hidden': (512,), 'dropout': 0.5, 'lr': 0.0001, 'weight_decay': 0.0, 'batch_size': 128}
+MLP nivel 1 (val): macro-F1 0.5922, accuracy 0.6289, mejor época 44
+"""
+
+# if __name__ == "__main__":
+#     from sklearn.preprocessing import StandardScaler
+#     from config import SPLITS_PATH, SEED
+#     from labels import normalizar_datos
+#     from w2v_features import load_or_build
+#     from eval import evaluate
+
+#     df, _ = normalizar_datos()
+#     # X, _, _, _ = load_or_build(df, model_name="word2vec-google-news-300")
+
+#     X, _, _, _ = load_or_build(df)
+
+#     s = np.load(SPLITS_PATH)
+#     # Compara los ids de df y splits.npz para ver que sean idénticos y están en el mismo orden y si no termina el programa
+#     assert (df["projectID"].to_numpy() == s["project_ids"]).all()   
+#     train_idx, val_idx = s["train_idx"], s["val_idx"]
+
+#     y_idx, classes = encode_labels(df["y2"].to_numpy(), df["y2"].to_numpy())
+    
+    # scaler = StandardScaler().fit(X[train_idx])          # SOLO train
+    # X_train = scaler.transform(X[train_idx])
+    # X_val = scaler.transform(X[val_idx])
+
+    # model, history, best_epoch = fit(X_train, y_idx[train_idx], X_val, y_idx[val_idx],
+    #                                  n_classes=len(classes), seed=SEED)
+    # pred = predict_proba(model, X_val).argmax(axis=1)
+    # res = evaluate(classes[y_idx[val_idx]], classes[pred])
+    # print(f"MLP por defecto (val): macro-F1 {res['macro_f1']:.4f}, accuracy {res['accuracy']:.4f}, "
+    #       f"mejor época {best_epoch}")
 
 
 
 """
-Salida:
+Salida sin búsqueda de hiperparámetros:
 
 época   1  train_loss 2.8761  val_loss 2.4948  val_macro_f1 0.2450
 época   2  train_loss 2.3136  val_loss 2.3614  val_macro_f1 0.2522
