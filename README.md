@@ -108,3 +108,48 @@ aparecen en las cuatro.
 *Por tanto*, el texto contiene información para distinguir las clases, lo que
 justifica el problema de clasificación, aunque parte del vocabulario es común
 a todas.
+
+## 2. Representaciones y modelos
+
+### 2.1 TF-IDF
+
+**Preprocesamiento** (`src/preprocess.py`). Se aplica solo a TF-IDF; los
+embeddings contextuales usan el texto original sin preprocesar. Usamos el
+resumen (`summary`), igual que el resto de representaciones, y SpaCy con el
+modelo `en_core_web_sm`:
+
+| Decisión | Motivo |
+|---|---|
+| Minúsculas | *Energy* y *energy* son la misma palabra |
+| Eliminar stopwords | Palabras como *the* u *of* no distinguen clases |
+| Lematizar | El EDA mostró muchas variantes de una misma palabra (*develop* / *development*) |
+| Solo palabras alfabéticas de 3 o más letras | Elimina números, signos y restos sueltos |
+
+Procesar los 31.982 resúmenes tarda unos 13 minutos en Google Colab, por lo
+que el texto limpio se guarda en un fichero intermedio (no incluido en el
+repositorio) para no repetirlo.
+
+Observamos dos limitaciones: algunas palabras ya vienen pegadas en el texto
+original (*promotewalking*, *overcomebarriers*), y el lematizador no siempre
+es coherente (*walk* y *walking* pueden quedar como términos distintos, según
+la función de la palabra en la frase).
+
+**Vectorización.** `TfidfVectorizer` con `min_df=5` (descarta términos que
+aparecen en menos de 5 documentos, como erratas y palabras pegadas) y
+`max_df=0.5` (descarta los que aparecen en más de la mitad, como las palabras
+genéricas vistas en el EDA). El vocabulario y los pesos IDF se ajustan
+**solo con train**; validación y test solo se transforman. El vocabulario
+resultante tiene **16.990 términos**.
+
+
+
+## Cómo reproducir
+
+1. Colocar `projects.xlsx` en `data/` (no se incluye en el repositorio).
+2. Instalar las dependencias y el modelo de SpaCy:
+
+   pip install -r requirements.txt
+   python -m spacy download en_core_web_sm
+
+3. Los notebooks están pensados para Google Colab: subir a la sesión los
+   ficheros de `data/` y `src/` que indica la primera celda de cada uno.
