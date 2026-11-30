@@ -34,3 +34,77 @@ modelos usen los mismos proyectos: **22387** de entrenamiento, **4797** de
 validación y **4798** de test (lo hemos comprobado al ejecutar splits.py). La clase más pequeña tiene solo 9 proyectos,
 así que sus métricas en test serán muy ruidosas.
 
+### 1.4 Distribución de las clases y baseline
+La etiqueta de nivel 2 tiene **39 clases** muy desbalanceadas: la mayoritaria
+(*biological sciences*) tiene 3.464 proyectos (10,83 %) y la minoritaria
+(*other medical sciences*) solo 9, una razón de desbalance de **384,9**.
+
+![Distribución de clases de nivel 2](figures/distribucion_clases.png)
+
+| Baseline (siempre la clase mayoritaria) | Valor |
+|---|---|
+| Accuracy | 0,1083 |
+| Macro-F1 | 0,0050 |
+
+Un clasificador que siempre predijera la clase mayoritaria tendría un
+accuracy de 0,108 pero un macro-F1 inferior a 0,01, porque acierta solo una
+de las 39 clases. Por eso hemos decidido utilizar **macro-F1 y el desglose por clase** como
+métricas principales, y no solo el accuracy. Cualquier modelo debe superar
+este baseline.
+
+
+### 1.5 Estadísticas descriptivas
+
+**Longitud de los resúmenes.** La media es de 265 palabras (mediana 276) y el
+90 % de los resúmenes tiene entre 172 y 307 palabras. Solo el 0,06 % supera
+las 400 palabras.
+
+![Longitud de los resúmenes](figures/longitud_resumenes.png)
+
+*Por tanto*, casi ningún resumen requiere un tratamiento especial por longitud,
+aunque la medición en tokens para los modelos contextuales se hará con el
+tokenizador de cada modelo. Hay algún resumen extremadamente corto, con menos de 20 palabras.
+
+**Proyectos por año de inicio.** El programa arranca en 2014 con 380
+proyectos, se mantiene entre 4.300 y 5.600 por año de 2015 a 2021 (máximo en
+2019) y cae en 2022 (917) y 2023 (3).
+
+![Proyectos por año](figures/proyects_per_year.png)
+
+*Por tanto*, la mayor parte de los datos se concentra en 2015-2021 y los
+últimos años son colas del programa, no una carencia de datos.
+
+**Países coordinadores.** Seis países (UK, ES, DE, FR, IT y NL) coordinan el
+63,6 % de los proyectos y los quince primeros, el 89,4 %.
+
+![Países coordinadores](figures/top15_paises.png)
+
+*Por tanto*, el conjunto está concentrado en pocos países.
+
+### 1.6 Análisis preliminar del texto
+
+**Palabras más frecuentes.** Las más repetidas en el conjunto (*project*,
+*new*, *research*, *based*, *data*, *development*...) son genéricas y
+aparecen en todas las clases, por lo que no ayudan a distinguirlas. Además
+hay variantes de una misma palabra (*develop* / *development*, *use* /
+*using*, *innovation* / *innovative*).
+
+![Palabras más frecuentes](figures/palabras_freqs.png)
+
+*Por tanto*, en el preprocesamiento de TF-IDF lematizamos y descartamos las
+palabras que aparecen en demasiados documentos (`max_df`).
+
+**Vocabulario por clase.** Comparamos cuatro clases muy distintas:
+
+![Nubes de palabras por clase](figures/nubes_por_clase.png)
+
+Cada clase tiene términos propios: *patient*, *treatment*, *disease* y
+*cancer* en *clinical medicine*; *data*, *software* y *network* en
+*computer and information sciences*; *SME*, *innovation* y *service* en
+*economics and business*; y *material*, *catalyst*, *protein* y *polymer* en
+*chemical sciences*. Aun así, palabras como *market*, *system* o *develop*
+aparecen en las cuatro.
+
+*Por tanto*, el texto contiene información para distinguir las clases, lo que
+justifica el problema de clasificación, aunque parte del vocabulario es común
+a todas.

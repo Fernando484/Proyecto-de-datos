@@ -2,3 +2,5 @@ pandas
 openpyxl
 numpy 
 scikit-learn
+matplotlib
+wordcloud
