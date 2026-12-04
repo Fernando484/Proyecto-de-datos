@@ -5,7 +5,7 @@ Proyecto de la asignatura de Tratamiento de Datos
 
 ### 1.1 Datos
 El conjunto original contiene 35.378 proyectos H2020 con 19 variables. El
-texto de entrada es `summary` (y `title`); la etiqueta se obtiene de
+texto de entrada es `summary`; la etiqueta se obtiene de
 `euroSciVocCode`.
 
 ### 1.2 Construcción de la etiqueta
@@ -108,3 +108,173 @@ aparecen en las cuatro.
 *Por tanto*, el texto contiene información para distinguir las clases, lo que
 justifica el problema de clasificación, aunque parte del vocabulario es común
 a todas.
+
+## 2. Representaciones y modelos
+
+### 2.1 TF-IDF
+
+**Preprocesamiento** (`src/preprocess.py`). Se aplica solo a TF-IDF; los
+embeddings contextuales usan el texto original sin preprocesar. Usamos el
+resumen (`summary`), igual que el resto de representaciones, y SpaCy con el
+modelo `en_core_web_sm`:
+
+| Decisión | Motivo |
+|---|---|
+| Minúsculas | *Energy* y *energy* son la misma palabra |
+| Eliminar stopwords | Palabras como *the* u *of* no distinguen clases |
+| Lematizar | El EDA mostró muchas variantes de una misma palabra (*develop* / *development*) |
+| Solo palabras alfabéticas de 3 o más letras | Elimina números, signos y restos sueltos |
+
+Procesar los 31.982 resúmenes tarda unos 13 minutos en Google Colab, por lo
+que el texto limpio se guarda en un fichero intermedio (no incluido en el
+repositorio) para no repetirlo.
+
+Observamos dos limitaciones: algunas palabras ya vienen pegadas en el texto
+original (*promotewalking*, *overcomebarriers*), y el lematizador no siempre
+es coherente (*walk* y *walking* pueden quedar como términos distintos, según
+la función de la palabra en la frase).
+
+**Vectorización.** `TfidfVectorizer` con `min_df=5` (descarta términos que
+aparecen en menos de 5 documentos, como erratas y palabras pegadas) y
+`max_df=0.5` (descarta los que aparecen en más de la mitad, como las palabras
+genéricas vistas en el EDA). El vocabulario y los pesos IDF se ajustan
+**solo con train**; validación y test solo se transforman. El vocabulario
+resultante tiene **16.990 términos**. Tras el ajuste (indicado abajo), la configuración final usa también bigramas y sublinear_tf, con un vocabulario de 111.262 términos.
+
+**Clasificador y ajuste de hiperparámetros.** Comparamos regresión logística
+y SVM lineal (`LinearSVC`), ambos con `class_weight="balanced"` para dar más
+peso a las clases pequeñas. Probamos varios valores de `C` (la fuerza de la
+regularización) y elegimos por **macro-F1 en validación**, sin usar test:
+
+| Modelo | C | Val macro-F1 | Val accuracy |
+|---|---|---|---|
+| **Regresión logística** | **10** | **0,3861** | **0,5041** |
+| Regresión logística | 1 | 0,3793 | 0,4726 |
+| SVM lineal | 1 | 0,3787 | 0,4961 |
+| SVM lineal | 0,1 | 0,3761 | 0,4847 |
+| Regresión logística | 30 | 0,3727 | 0,4897 |
+| Regresión logística | 100 | 0,3603 | 0,4759 |
+| SVM lineal | 10 | 0,3265 | 0,4367 |
+
+La regresión logística con C=10 obtiene el mejor resultado; con valores
+mayores de `C` el rendimiento baja por sobreajuste. Las diferencias entre las
+cuatro mejores configuraciones (0,376–0,386) son pequeñas y se evaluarán con
+bootstrap antes de sacar conclusiones.
+
+**Ajuste del TF-IDF.** Con la regresión logística (C=10) fija, probamos
+variantes del TF-IDF cambiando un parámetro cada vez, y después combinando
+las que mejoraban:
+
+| Variante | Vocabulario | Val macro-F1 | Val accuracy |
+|---|---|---|---|
+| **Bigramas + `sublinear_tf`** | 111.262 | **0,4078** | **0,5380** |
+| Bigramas | 111.262 | 0,3960 | 0,5249 |
+| Bigramas + `sublinear_tf` + `min_df=2` | 424.423 | 0,3956 | 0,5320 |
+| `min_df=2` | 32.072 | 0,3952 | 0,5080 |
+| `sublinear_tf` | 16.990 | 0,3933 | 0,5124 |
+| Partida (`min_df=5`, `max_df=0.5`) | 16.990 | 0,3861 | 0,5041 |
+| `min_df=10` | 11.401 | 0,3835 | 0,4997 |
+| `max_df=0.3` | 16.978 | 0,3828 | 0,5053 |
+
+Añadir bigramas (parejas de palabras como *breast cancer*) y atenuar las
+repeticiones (`sublinear_tf`) mejora el resultado, y las dos mejoras se suman.
+Ampliar el vocabulario con `min_df=2` no ayuda: multiplica por cuatro el
+número de términos y empeora. `max_df` apenas influye: pasar de 0,5 a 0,3 solo
+elimina 12 términos, porque tras quitar las stopwords casi ninguna palabra
+aparece en más del 30 % de los resúmenes.
+
+**Configuración final:** `TfidfVectorizer(min_df=5, max_df=0.5,
+ngram_range=(1, 2), sublinear_tf=True)` y regresión logística con C=10.
+
+
+
+## 3. Protocolo de evaluación
+
+- **Partición:** 70/15/15 estratificada (sección 1.3), la misma para todos los
+  modelos.
+- **Selección de modelos:** todos los hiperparámetros se eligen por macro-F1
+  en validación. El test se usa **una sola vez** por modelo final.
+- **Métricas:** macro-F1 (principal), accuracy y F1 por clase (`src/eval.py`).
+- **Incertidumbre:** intervalo de confianza del 95 % del macro-F1 en test,
+  con bootstrap de 1.000 remuestreos (`src/significance.py`).
+- **Criterio de diferencia significativa:** dos modelos se comparan con un
+  bootstrap pareado (los mismos proyectos remuestreados para ambos). La
+  diferencia se considera significativa si su intervalo del 95 % no contiene
+  el 0. Como referencia, el intervalo de un modelo individual tiene una
+  anchura de unos ±0,02 de macro-F1, así que diferencias menores de unos
+  2 puntos no deben interpretarse sin esta prueba.
+
+| Modelo (test) | Nivel | Macro-F1 | IC 95 % | Accuracy |
+|---|---|---|---|---|
+| Baseline (clase mayoritaria) | 2 | 0,0050 | [0,0046, 0,0054] | 0,1084 |
+| Solo metadatos (regresión logística) | 2 | 0,0168 | [0,0129, 0,0206] | 0,0192 |
+| **TF-IDF + regresión logística** | 2 | **0,4178** | [0,3934, 0,4356] | 0,5450 |
+| Baseline (clase mayoritaria) | 1 | 0,0938 | [0,0913, 0,0962] | 0,3918 |
+| **TF-IDF + regresión logística** | 1 | **0,6530** | [0,6328, 0,6711] | 0,6903 |
+
+TF-IDF supera de forma significativa al baseline (+0,413, IC [0,388, 0,430])
+y al clasificador de metadatos (+0,401, IC [0,377, 0,419]).
+
+## 4. Extensión: ¿qué aporta el texto?
+
+Los metadatos de un proyecto (coste, financiación, duración, países) no tienen
+relación directa con su resumen. La extensión se pregunta cuánto de lo que
+consigue un modelo de texto podría obtenerse **sin leer los resúmenes**. Para
+ello comparamos tres clasificadores: solo metadatos, solo texto y ambos
+combinados.
+
+### 4.1 Clasificador solo con metadatos
+
+**Variables** (`src/metadata.py`):
+
+| Variable | Transformación |
+|---|---|
+| Coste total y contribución de la UE | Logaritmo (hay valores muy grandes) |
+| Duración | Meses entre `startDate` y `endDate` |
+| Número de países participantes | Contado en `countryContr` |
+| País coordinador | Una columna por cada uno de los 20 países más frecuentes en train, más «otros» |
+
+Como en el resto del proyecto, todo lo que se aprende de los datos (medianas
+para rellenar las 11 fechas ausentes, lista de países y escalado) se ajusta
+**solo con train**. El resultado son 25 variables por proyecto.
+
+**Modelo:** regresión logística con `class_weight="balanced"`. El valor de
+`C` se eligió en validación, aunque apenas influye (macro-F1 entre 0,0153 y
+0,0156 para C = 0,1, 1 y 10): no hay mucha señal que aprender.
+
+**Resultados (nivel 2):**
+
+| Modelo | Split | Macro-F1 | IC 95 % | Accuracy |
+|---|---|---|---|---|
+| Baseline (clase mayoritaria) | test | 0,0050 | [0,0046, 0,0054] | 0,1084 |
+| Solo metadatos | val | 0,0156 | | 0,0169 |
+| Solo metadatos | test | 0,0168 | [0,0129, 0,0206] | 0,0192 |
+| Solo texto (TF-IDF) | test | 0,4178 | [0,3934, 0,4356] | 0,5450 |
+
+**Interpretación.** Los metadatos apenas informan del tema del proyecto: su
+macro-F1 supera al baseline, pero queda unos 40 puntos por debajo del texto
+(diferencia significativa, IC [0,377, 0,419]). El coste, la duración o el
+país coordinador no dicen de qué trata un proyecto, porque proyectos de
+cualquier área pueden tener valores parecidos.
+
+Su accuracy (1,9 %) queda incluso por debajo del baseline y del azar (1/39 ≈
+2,6 %). No es un error: `class_weight="balanced"` da mucho peso a las clases
+pequeñas, así que el modelo casi nunca predice las grandes, que son las que
+suben el accuracy. Es una muestra más de que el accuracy engaña con clases
+desbalanceadas.
+
+**Limitación.** Solo hemos probado un modelo lineal. Un modelo no lineal
+(por ejemplo, un random forest) podría captar combinaciones de variables,
+aunque es poco probable que cambie la conclusión dada la distancia con el
+texto.
+
+## Cómo reproducir
+
+1. Colocar `projects.xlsx` en `data/` (no se incluye en el repositorio).
+2. Instalar las dependencias y el modelo de SpaCy:
+
+   pip install -r requirements.txt
+   python -m spacy download en_core_web_sm
+
+3. Los notebooks están pensados para Google Colab: subir a la sesión los
+   ficheros de `data/` y `src/` que indica la primera celda de cada uno.

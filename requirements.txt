@@ -6,3 +6,5 @@ torch
 gensim
 matplotlib
 wordcloud
+spacy
+pyarrow
