@@ -367,7 +367,7 @@ def run(nivel=2, n_trials=20, refine=True):
 
     best_cfg_path = out_dir / "mlp_w2v_best_cfg.json"
 
-    if nivel == 2:
+    if nivel == 2 and not best_cfg_path.exists():
         # 1) búsqueda aleatoria (una semilla)
         search = random_search(X_train, y_train, X_val, y_val, n_classes,
                                n_trials=n_trials, seed=SEED)
