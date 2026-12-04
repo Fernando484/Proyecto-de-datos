@@ -187,6 +187,87 @@ aparece en más del 30 % de los resúmenes.
 ngram_range=(1, 2), sublinear_tf=True)` y regresión logística con C=10.
 
 
+
+## 3. Protocolo de evaluación
+
+- **Partición:** 70/15/15 estratificada (sección 1.3), la misma para todos los
+  modelos.
+- **Selección de modelos:** todos los hiperparámetros se eligen por macro-F1
+  en validación. El test se usa **una sola vez** por modelo final.
+- **Métricas:** macro-F1 (principal), accuracy y F1 por clase (`src/eval.py`).
+- **Incertidumbre:** intervalo de confianza del 95 % del macro-F1 en test,
+  con bootstrap de 1.000 remuestreos (`src/significance.py`).
+- **Criterio de diferencia significativa:** dos modelos se comparan con un
+  bootstrap pareado (los mismos proyectos remuestreados para ambos). La
+  diferencia se considera significativa si su intervalo del 95 % no contiene
+  el 0. Como referencia, el intervalo de un modelo individual tiene una
+  anchura de unos ±0,02 de macro-F1, así que diferencias menores de unos
+  2 puntos no deben interpretarse sin esta prueba.
+
+| Modelo (test) | Nivel | Macro-F1 | IC 95 % | Accuracy |
+|---|---|---|---|---|
+| Baseline (clase mayoritaria) | 2 | 0,0050 | [0,0046, 0,0054] | 0,1084 |
+| Solo metadatos (regresión logística) | 2 | 0,0168 | [0,0129, 0,0206] | 0,0192 |
+| **TF-IDF + regresión logística** | 2 | **0,4178** | [0,3934, 0,4356] | 0,5450 |
+| Baseline (clase mayoritaria) | 1 | 0,0938 | [0,0913, 0,0962] | 0,3918 |
+| **TF-IDF + regresión logística** | 1 | **0,6530** | [0,6328, 0,6711] | 0,6903 |
+
+TF-IDF supera de forma significativa al baseline (+0,413, IC [0,388, 0,430])
+y al clasificador de metadatos (+0,401, IC [0,377, 0,419]).
+
+## 4. Extensión: ¿qué aporta el texto?
+
+Los metadatos de un proyecto (coste, financiación, duración, países) no tienen
+relación directa con su resumen. La extensión se pregunta cuánto de lo que
+consigue un modelo de texto podría obtenerse **sin leer los resúmenes**. Para
+ello comparamos tres clasificadores: solo metadatos, solo texto y ambos
+combinados.
+
+### 4.1 Clasificador solo con metadatos
+
+**Variables** (`src/metadata.py`):
+
+| Variable | Transformación |
+|---|---|
+| Coste total y contribución de la UE | Logaritmo (hay valores muy grandes) |
+| Duración | Meses entre `startDate` y `endDate` |
+| Número de países participantes | Contado en `countryContr` |
+| País coordinador | Una columna por cada uno de los 20 países más frecuentes en train, más «otros» |
+
+Como en el resto del proyecto, todo lo que se aprende de los datos (medianas
+para rellenar las 11 fechas ausentes, lista de países y escalado) se ajusta
+**solo con train**. El resultado son 25 variables por proyecto.
+
+**Modelo:** regresión logística con `class_weight="balanced"`. El valor de
+`C` se eligió en validación, aunque apenas influye (macro-F1 entre 0,0153 y
+0,0156 para C = 0,1, 1 y 10): no hay mucha señal que aprender.
+
+**Resultados (nivel 2):**
+
+| Modelo | Split | Macro-F1 | IC 95 % | Accuracy |
+|---|---|---|---|---|
+| Baseline (clase mayoritaria) | test | 0,0050 | [0,0046, 0,0054] | 0,1084 |
+| Solo metadatos | val | 0,0156 | | 0,0169 |
+| Solo metadatos | test | 0,0168 | [0,0129, 0,0206] | 0,0192 |
+| Solo texto (TF-IDF) | test | 0,4178 | [0,3934, 0,4356] | 0,5450 |
+
+**Interpretación.** Los metadatos apenas informan del tema del proyecto: su
+macro-F1 supera al baseline, pero queda unos 40 puntos por debajo del texto
+(diferencia significativa, IC [0,377, 0,419]). El coste, la duración o el
+país coordinador no dicen de qué trata un proyecto, porque proyectos de
+cualquier área pueden tener valores parecidos.
+
+Su accuracy (1,9 %) queda incluso por debajo del baseline y del azar (1/39 ≈
+2,6 %). No es un error: `class_weight="balanced"` da mucho peso a las clases
+pequeñas, así que el modelo casi nunca predice las grandes, que son las que
+suben el accuracy. Es una muestra más de que el accuracy engaña con clases
+desbalanceadas.
+
+**Limitación.** Solo hemos probado un modelo lineal. Un modelo no lineal
+(por ejemplo, un random forest) podría captar combinaciones de variables,
+aunque es poco probable que cambie la conclusión dada la distancia con el
+texto.
+
 ## Cómo reproducir
 
 1. Colocar `projects.xlsx` en `data/` (no se incluye en el repositorio).
