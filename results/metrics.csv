@@ -1,0 +1,3 @@
+representacion,modelo,nivel,split,macro_f1,accuracy,ic_low,ic_high
+tfidf,logreg,2,val,0.4078049479273157,0.538044611215343,,
+tfidf,logreg,2,test,0.4178088745842977,0.5450187578157566,,
