@@ -1,7 +1,9 @@
 pandas
 openpyxl
-numpy 
+numpy
 scikit-learn
+torch
+gensim
 matplotlib
 wordcloud
 spacy
