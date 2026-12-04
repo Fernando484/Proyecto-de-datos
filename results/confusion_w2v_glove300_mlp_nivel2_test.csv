@@ -1,0 +1,40 @@
+,pred_33 health sciences,pred_35 basic medicine,pred_37 medical biotechnology,pred_39 clinical medicine,pred_41 other medical sciences,pred_43 physical sciences,pred_45 earth and related environmental sciences,pred_47 computer and information sciences,pred_49 biological sciences,pred_51 mathematics,pred_53 chemical sciences,pred_57 medical engineering,pred_59 other engineering and technologies,pred_61 industrial biotechnology,pred_63 materials engineering,pred_65 chemical engineering,pred_67 environmental engineering,pred_69 nanotechnology,pred_71 environmental biotechnology,"pred_73 electrical engineering, electronic engineering, information engineering",pred_75 mechanical engineering,pred_77 civil engineering,pred_79 agricultural biotechnology,"pred_81 agriculture, forestry, and fisheries",pred_83 animal and dairy science,pred_87 veterinary sciences,pred_89 law,pred_91 economics and business,pred_93 psychology,pred_97 political sciences,pred_99 social geography,pred_101 sociology,pred_103 media and communications,pred_105 educational sciences,pred_107 languages and literature,pred_109 arts,"pred_111 philosophy, ethics and religion",pred_113 history and archaeology,pred_115 other humanities
+real_33 health sciences,36,10,1,9,0,1,1,3,6,1,1,1,3,0,1,0,0,1,0,1,0,1,0,0,1,0,0,2,1,2,0,2,0,2,2,2,1,1,0
+real_35 basic medicine,28,127,29,34,0,1,0,4,22,4,8,6,4,2,2,1,1,2,0,2,1,0,0,1,3,0,0,1,2,0,1,1,0,0,0,0,0,0,0
+real_37 medical biotechnology,0,6,68,9,0,1,0,0,8,1,1,0,2,0,3,0,1,1,0,1,0,0,0,1,1,0,0,1,0,1,0,0,0,0,0,0,0,0,0
+real_39 clinical medicine,20,33,19,142,0,2,1,3,14,0,1,25,1,1,2,0,1,2,0,0,1,0,0,0,3,0,0,1,8,0,0,1,0,1,1,0,0,0,0
+real_41 other medical sciences,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0
+real_43 physical sciences,2,4,6,3,0,191,22,3,15,24,11,8,6,0,19,8,6,29,0,7,8,4,0,0,1,0,0,0,1,1,4,0,0,0,4,0,2,3,0
+real_45 earth and related environmental sciences,4,2,0,0,0,2,79,2,8,2,3,1,0,0,1,2,6,0,1,1,1,7,0,6,1,0,0,4,1,2,5,0,0,2,0,0,0,10,0
+real_47 computer and information sciences,16,6,1,16,0,16,6,154,8,19,1,4,7,0,5,2,12,1,0,37,9,5,0,4,2,0,4,16,16,10,18,10,3,5,9,9,2,4,0
+real_49 biological sciences,19,47,35,29,0,9,26,15,216,4,8,5,1,9,1,2,4,5,0,7,2,1,0,28,1,0,3,13,12,3,1,6,1,1,0,2,0,4,0
+real_51 mathematics,0,1,1,1,0,10,1,4,4,77,0,0,0,1,0,1,8,2,0,4,10,4,0,0,0,0,1,0,1,1,3,0,0,2,0,0,3,0,0
+real_53 chemical sciences,8,13,1,2,0,13,6,4,16,1,97,2,1,7,8,11,16,7,0,2,5,0,1,2,1,0,0,1,1,1,5,0,0,0,0,0,0,6,0
+real_57 medical engineering,0,0,1,3,0,1,0,0,0,1,0,9,0,0,2,0,0,1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0
+real_59 other engineering and technologies,0,3,0,2,0,0,0,0,0,0,1,2,14,0,5,0,0,0,0,2,1,0,0,0,2,0,0,0,0,0,0,0,0,1,0,0,0,0,0
+real_61 industrial biotechnology,0,2,1,0,0,0,0,0,1,0,0,0,1,9,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+real_63 materials engineering,1,1,2,3,0,6,1,2,1,1,7,2,8,3,57,4,9,11,0,3,8,4,1,2,0,0,0,1,0,0,1,0,0,0,0,1,0,4,0
+real_65 chemical engineering,0,0,1,0,0,2,0,0,1,0,0,0,1,2,1,9,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+real_67 environmental engineering,1,0,0,1,0,4,10,3,1,2,19,1,9,8,11,18,141,4,0,9,7,9,0,8,5,0,0,5,0,5,18,1,0,3,0,0,0,1,0
+real_69 nanotechnology,0,1,0,0,0,8,0,0,1,0,3,0,0,0,1,1,0,20,0,1,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0
+real_71 environmental biotechnology,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1,1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+"real_73 electrical engineering, electronic engineering, information engineering",0,3,0,6,0,16,4,20,5,4,0,5,4,2,14,1,19,9,0,109,21,14,0,2,4,0,1,4,3,0,8,1,1,2,2,2,0,1,0
+real_75 mechanical engineering,0,0,0,1,0,4,0,4,0,2,1,0,2,0,2,0,4,1,0,8,41,1,0,0,1,0,0,3,2,0,6,1,0,0,0,0,0,1,0
+real_77 civil engineering,0,0,0,1,0,0,3,2,0,3,1,0,2,0,1,2,5,0,0,2,2,17,0,1,0,0,0,1,0,1,1,2,0,0,0,0,0,1,0
+real_79 agricultural biotechnology,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,1,0,0,0,0,0,1,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+"real_81 agriculture, forestry, and fisheries",2,2,0,0,0,0,4,1,4,0,1,0,2,0,0,0,2,0,0,0,0,5,1,35,6,0,0,1,0,0,0,0,0,2,0,0,0,1,0
+real_83 animal and dairy science,0,0,0,0,0,0,0,0,0,0,1,0,2,0,0,0,0,0,0,1,0,0,0,4,9,0,0,0,0,0,0,2,0,0,0,0,1,0,0
+real_87 veterinary sciences,1,1,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
+real_89 law,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,14,1,0,2,0,1,0,0,0,0,0,2,0
+real_91 economics and business,5,4,0,5,0,1,9,20,5,1,0,0,5,4,5,6,14,3,2,4,4,6,2,14,6,1,2,110,7,8,12,8,1,5,0,1,2,3,0
+real_93 psychology,4,1,1,2,0,1,1,2,1,0,0,0,0,0,0,0,1,0,0,1,2,0,0,0,0,0,2,1,14,1,0,3,1,1,2,0,1,0,0
+real_97 political sciences,2,0,1,0,0,4,2,7,2,1,0,1,1,0,0,0,1,3,0,2,0,1,0,2,0,0,7,13,4,45,1,11,2,2,4,1,1,5,1
+real_99 social geography,4,4,1,1,0,5,7,0,5,2,3,0,0,0,2,3,10,2,0,6,8,5,0,2,0,0,0,4,1,0,94,2,0,0,0,1,0,0,0
+real_101 sociology,8,2,2,4,0,2,2,16,1,1,1,0,1,1,2,2,7,0,0,8,6,4,0,5,0,0,11,10,9,16,5,69,0,2,4,1,2,7,0
+real_103 media and communications,0,0,0,0,0,0,0,2,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,2,0,0,0,0,0,0,0,0,1,0
+real_105 educational sciences,0,0,0,1,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,2,2,0,1,0,10,0,1,0,0,0
+real_107 languages and literature,0,1,0,0,0,0,0,2,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,1,0,0,2,1,3,1,0,1,0,0,19,2,3,6,3
+real_109 arts,0,0,1,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,1,1,0,0,0,0,0,0,1,1,1,0,0,0,4,13,2,3,0
+"real_111 philosophy, ethics and religion",0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,2,1,0,2,0,2,0,0,2,0,20,4,1
+real_113 history and archaeology,0,0,0,0,0,2,2,1,1,0,0,0,0,0,1,0,0,0,0,0,0,1,0,0,1,1,1,0,2,2,0,1,0,2,2,0,7,23,2
+real_115 other humanities,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,2,1,3,2
