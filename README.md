@@ -5,7 +5,7 @@ Proyecto de la asignatura de Tratamiento de Datos
 
 ### 1.1 Datos
 El conjunto original contiene 35.378 proyectos H2020 con 19 variables. El
-texto de entrada es `summary` (y `title`); la etiqueta se obtiene de
+texto de entrada es `summary`; la etiqueta se obtiene de
 `euroSciVocCode`.
 
 ### 1.2 Construcción de la etiqueta
@@ -139,8 +139,52 @@ aparecen en menos de 5 documentos, como erratas y palabras pegadas) y
 `max_df=0.5` (descarta los que aparecen en más de la mitad, como las palabras
 genéricas vistas en el EDA). El vocabulario y los pesos IDF se ajustan
 **solo con train**; validación y test solo se transforman. El vocabulario
-resultante tiene **16.990 términos**.
+resultante tiene **16.990 términos**. Tras el ajuste (indicado abajo), la configuración final usa también bigramas y sublinear_tf, con un vocabulario de 111.262 términos.
 
+**Clasificador y ajuste de hiperparámetros.** Comparamos regresión logística
+y SVM lineal (`LinearSVC`), ambos con `class_weight="balanced"` para dar más
+peso a las clases pequeñas. Probamos varios valores de `C` (la fuerza de la
+regularización) y elegimos por **macro-F1 en validación**, sin usar test:
+
+| Modelo | C | Val macro-F1 | Val accuracy |
+|---|---|---|---|
+| **Regresión logística** | **10** | **0,3861** | **0,5041** |
+| Regresión logística | 1 | 0,3793 | 0,4726 |
+| SVM lineal | 1 | 0,3787 | 0,4961 |
+| SVM lineal | 0,1 | 0,3761 | 0,4847 |
+| Regresión logística | 30 | 0,3727 | 0,4897 |
+| Regresión logística | 100 | 0,3603 | 0,4759 |
+| SVM lineal | 10 | 0,3265 | 0,4367 |
+
+La regresión logística con C=10 obtiene el mejor resultado; con valores
+mayores de `C` el rendimiento baja por sobreajuste. Las diferencias entre las
+cuatro mejores configuraciones (0,376–0,386) son pequeñas y se evaluarán con
+bootstrap antes de sacar conclusiones.
+
+**Ajuste del TF-IDF.** Con la regresión logística (C=10) fija, probamos
+variantes del TF-IDF cambiando un parámetro cada vez, y después combinando
+las que mejoraban:
+
+| Variante | Vocabulario | Val macro-F1 | Val accuracy |
+|---|---|---|---|
+| **Bigramas + `sublinear_tf`** | 111.262 | **0,4078** | **0,5380** |
+| Bigramas | 111.262 | 0,3960 | 0,5249 |
+| Bigramas + `sublinear_tf` + `min_df=2` | 424.423 | 0,3956 | 0,5320 |
+| `min_df=2` | 32.072 | 0,3952 | 0,5080 |
+| `sublinear_tf` | 16.990 | 0,3933 | 0,5124 |
+| Partida (`min_df=5`, `max_df=0.5`) | 16.990 | 0,3861 | 0,5041 |
+| `min_df=10` | 11.401 | 0,3835 | 0,4997 |
+| `max_df=0.3` | 16.978 | 0,3828 | 0,5053 |
+
+Añadir bigramas (parejas de palabras como *breast cancer*) y atenuar las
+repeticiones (`sublinear_tf`) mejora el resultado, y las dos mejoras se suman.
+Ampliar el vocabulario con `min_df=2` no ayuda: multiplica por cuatro el
+número de términos y empeora. `max_df` apenas influye: pasar de 0,5 a 0,3 solo
+elimina 12 términos, porque tras quitar las stopwords casi ninguna palabra
+aparece en más del 30 % de los resúmenes.
+
+**Configuración final:** `TfidfVectorizer(min_df=5, max_df=0.5,
+ngram_range=(1, 2), sublinear_tf=True)` y regresión logística con C=10.
 
 
 ## Cómo reproducir
