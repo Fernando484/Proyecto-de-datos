@@ -323,7 +323,7 @@ def run(nivel=2, n_trials=20, refine=True):
     """Nivel 2: busca hiperparámetros, elige la mejor config y la guarda en JSON.
     Nivel 1: reutiliza esa config (el plan pide repetir la mejor configuración).
     En ambos casos reentrena con la config elegida y guarda predicciones y métricas de VAL.
-    El conjunto de test NO se toca."""
+    Al final se evalúa una sola vez en test."""
     from sklearn.preprocessing import StandardScaler
     from config import SPLITS_PATH, SEED, RESULTS_DIR
     from labels import normalizar_datos
@@ -401,6 +401,18 @@ def run(nivel=2, n_trials=20, refine=True):
     res = save_results(REPRESENTACION, MODELO, nivel, "val",
                        df["projectID"].to_numpy()[val_idx],
                        classes[y_val], classes[pred], results_dir=out_dir)
+
+    # 5) evaluacion final en test (una vez, con el modelo elegido)
+    test_idx = s["test_idx"]
+    X_test = scaler.transform(X[test_idx])     # mismo scaler, ajustado solo con train
+    pred_test = predict_proba(model, X_test).argmax(axis=1)
+    res_test = save_results(REPRESENTACION, MODELO, nivel, "test",
+                            df["projectID"].to_numpy()[test_idx],
+                            classes[y_idx[test_idx]], classes[pred_test],
+                            results_dir=out_dir)
+    print(f"MLP nivel {nivel} (test): macro-F1 {res_test['macro_f1']:.4f}, "
+          f"accuracy {res_test['accuracy']:.4f}")
+
     with open(out_dir / f"mlp_w2v_history_nivel{nivel}.json", "w", encoding="utf-8") as f:
         json.dump({**history, "best_epoch": best_epoch, "cfg": {**best_cfg, "hidden": list(best_cfg["hidden"])}}, f)
 
