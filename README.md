@@ -268,6 +268,68 @@ desbalanceadas.
 aunque es poco probable que cambie la conclusión dada la distancia con el
 texto.
 
+## 5. Análisis de errores
+
+Analizamos los errores del modelo TF-IDF + regresión logística en test
+(nivel 2): 2.183 errores sobre 4.798 proyectos (`notebooks/analisis_errores.ipynb`).
+Se repetirá con el mejor modelo del proyecto cuando estén todos los resultados.
+
+### 5.1 ¿Confusiones razonables o no relacionadas?
+
+| Medida | Valor |
+|---|---|
+| Errores entre categorías hermanas (mismo nivel 1) | 33,9 % |
+| Lo esperado si el error fuera al azar | 16,5 % |
+| Errores en que la predicción es otra categoría del proyecto (descartada al construir la etiqueta) | 57,1 % |
+
+| Tipo de error | Errores | % |
+|---|---|---|
+| La predicción es otra área del proyecto | 1.246 | 57,1 % |
+| Hermana de la clase real, pero no área del proyecto | 296 | 13,6 % |
+| **Ni hermana ni área del proyecto** | **641** | **29,4 %** |
+
+Los errores caen en una categoría hermana el doble de lo esperado por azar, y
+en más de la mitad de los casos el modelo predice **otra de las áreas que el
+proyecto también tiene**. Solo unos 3 de cada 10 errores son confusiones sin
+relación aparente (el 13,4 % del test). Si se aceptara como acierto cualquiera
+de las áreas del proyecto, el accuracy pasaría del 54,5 % al 80,5 %.
+
+*Por tanto*, buena parte del error no se debe al modelo sino a la
+simplificación de la etiqueta (quedarnos con la primera área), lo que
+confirma el techo descrito en el enunciado.
+
+### 5.2 Matriz de confusión
+
+Las clases están ordenadas por su categoría de nivel 1; las líneas rojas
+separan los grupos de hermanas.
+
+![Matriz de confusión TF-IDF](figures/matriz_confusion_tfidf.png)
+
+La diagonal domina y muchos errores quedan dentro de los bloques de hermanas
+(por ejemplo, entre las clases de humanidades). Algunas clases grandes
+(*computer and information sciences*, *biological sciences*, *environmental
+engineering*) atraen errores de muchas otras. Hay confusiones entre bloques con
+sentido temático: *veterinary sciences* se predice casi siempre como
+*biological sciences*, y *media and communications* como *computer and
+information sciences*.
+
+### 5.3 F1 por clase
+
+Las mejores clases alcanzan un F1 de 0,61–0,62 (*clinical medicine*,
+*physical sciences*, *medical biotechnology*). Las cinco peores tienen F1 = 0 y
+todas tienen entre 1 y 6 proyectos en test, por lo que su F1 es muy inestable;
+al pesar igual que las demás en el macro-F1, lo reducen notablemente.
+
+### 5.4 Ejemplos
+
+En algunos errores sin relación aparente, la predicción parece más razonable
+que la etiqueta: un proyecto de software para renovación de edificios
+etiquetado como *political sciences* se predice como *computer and
+information sciences*, y un sistema de propulsión marina etiquetado como
+*economics and business* se predice como *physical sciences*. Son casos
+aislados, pero coherentes con la advertencia del enunciado sobre cómo se
+generaron las etiquetas.
+
 ## Cómo reproducir
 
 1. Colocar `projects.xlsx` en `data/` (no se incluye en el repositorio).
