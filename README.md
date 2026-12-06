@@ -197,6 +197,161 @@ mantuvo para el nivel 1. Los pesos de BERT permanecen congelados.
 Los embeddings no están en el repositorio por su tamaño y el
 código está en `notebooks/3_bert_sklearn.ipynb`.
 
+### 2.3 Word2Vec (GloVe) + MLP
+
+**Representación** (`src/w2v_features.py`). Usamos vectores de palabras
+**preentrenados** (GloVe de 300 dimensiones, `glove-wiki-gigaword-300`,
+descargados con `gensim.downloader`) en lugar de entrenarlos con nuestro
+corpus: 35.000 resúmenes son pocos para estimar buenos embeddings, mientras
+que GloVe se entrenó con unos 6.000 millones de palabras de Wikipedia y
+Gigaword. Como no se aprende nada de nuestros datos, esta
+representación no introduce fuga de información entre particiones.
+
+El preprocesamiento es propio de esta representación y más simple que el de
+TF-IDF:
+
+| Decisión | Motivo |
+|---|---|
+| Minúsculas | El vocabulario de GloVe está en minúsculas |
+| Solo palabras formadas por letras (`[a-z]+`) de 3 o más letras | Elimina números, signos y restos sueltos |
+| Eliminar stopwords inglesas | Palabras como *the* u *of* no distinguen clases |
+| No lematizar | GloVe ya trae un vector para cada forma, y las formas de una misma palabra tienen vectores muy parecidos, porque aparecen en contextos similares durante el preentrenamiento.|
+
+El vector de un documento es la **media de los vectores de sus palabras**.
+Las palabras fuera de vocabulario (OOV) se **omiten** y un documento sin
+ninguna palabra con vector queda con un vector de ceros. El resultado es una
+matriz de 31.982 × 300 que se guarda en disco para no recalcularla. Antes de
+entrar en la red se estandariza con un `StandardScaler` ajustado **solo con
+train**.
+
+| Cobertura del vocabulario | Valor |
+|---|---|
+| Documentos sin ninguna palabra con vector | 1 |
+| Palabras con vector (global) | 97,42 % |
+| Cobertura media por documento | 97,41 % |
+| Tipos de palabra OOV distintos | 51.157 |
+
+La cobertura es alta, pero los OOV no son aleatorios. Los más frecuentes son
+siglas del propio programa (*ESRs*, *MSCA*, *secondments*), términos posteriores
+a GloVe (*COVID*, *blockchain*, *bioeconomy*) y vocabulario técnico (*CRISPR*,
+*organoids*). Además, la tokenización separa las palabras con guion
+(*spatio-temporal* queda en *spatio* y *temporal*), y *spatio* aparece también
+como OOV. Es decir, parte del vocabulario especializado que podría ayudar a
+distinguir clases queda fuera del promedio. Otra limitación es que la media
+cuenta cada aparición por igual, destruye el orden de las palabras y diluye el
+contenido de los resúmenes largos. A continuación se muestra una lista con las 20 OOV más frecuentes ordenadas por sun número de apariciones.
+
+| Posición | Palabra OOV | Apariciones |
+|---|---|---|
+| 1 | esrs | 1.070 |
+| 2 | crispr | 472 |
+| 3 | intersectoral | 427 |
+| 4 | secondments | 425 |
+| 5 | covid | 310 |
+| 6 | msca | 258 |
+| 7 | blockchain | 258 |
+| 8 | bioeconomy | 250 |
+| 9 | organoids | 247 |
+| 10 | spatio | 202 |
+| 11 | valorisation | 195 |
+| 12 | transcriptomics | 189 |
+| 13 | exascale | 177 |
+| 14 | transcriptomic | 164 |
+| 15 | perovskites | 155 |
+| 16 | phenotyping | 150 |
+| 17 | eimc | 145 |
+| 18 | optogenetic | 135 |
+| 19 | neuromorphic | 133 |
+| 20 | optogenetics | 131 |
+
+**Modelo** (`src/mlp_w2v.py`). Red totalmente conectada en PyTorch: capas
+lineales con ReLU y *dropout*, y una capa final con tantas salidas como clases
+(39 en el nivel 2, 6 en el nivel 1). Entrenamiento:
+
+- Pérdida de entropía cruzada con **pesos de clase** inversamente
+  proporcionales a su frecuencia en train, el equivalente a
+  `class_weight="balanced"` de los modelos anteriores.
+- Optimizador AdamW con mini-lotes.
+- **Early stopping** sobre el macro-F1 de validación (paciencia de 10 épocas,
+  máximo 100): nos quedamos con los pesos de la mejor época.
+- Semilla fija (42).
+
+**Búsqueda de hiperparámetros.** Solo con train y validación; el test no
+interviene. Espacio de búsqueda (324 combinaciones):
+
+| Hiperparámetro | Valores |
+|---|---|
+| Capas ocultas | (256), (512), (512, 256), (1024, 512) |
+| Dropout | 0,1 · 0,3 · 0,5 |
+| Tasa de aprendizaje | 1e-3 · 3e-4 · 1e-4 |
+| Weight decay | 0 · 1e-4 · 1e-2 |
+| Tamaño de lote | 128 · 256 · 512 |
+
+Probamos **20 combinaciones aleatorias** con una semilla. Como la diferencia
+entre las mejores puede ser ruido de inicialización, reentrenamos las tres
+mejores con **tres semillas** y elegimos la de mayor media:
+
+| Configuración | Capas | Dropout | LR | Weight decay | Lote | Val macro-F1 (3 semillas) |
+|---|---|---|---|---|---|---|
+| A | (512) | 0,1 | 3e-4 | 1e-4 | 256 | 0,3219 ± 0,0043 |
+| B | (1024, 512) | 0,1 | 3e-4 | 1e-2 | 256 | 0,3219 ± 0,0030 |
+| **C (elegida)** | **(512)** | **0,5** | **1e-4** | **0** | **128** | **0,3224 ± 0,0028** |
+| Por defecto (sin ajustar) | (512, 256) | 0,3 | 1e-3 | 1e-4 | 256 | 0,3115 (1 semilla) |
+
+Las 20 combinaciones dan entre 0,296 y 0,328 de macro-F1 de validación. Las
+tres finalistas se diferencian en 0,0005, mucho menos que la desviación entre
+semillas (0,003–0,004), por lo que **son indistinguibles** y la elegida es una
+más entre varias equivalentes. La mejora respecto a la configuración por
+defecto (+0,013 en validación) es también pequeña. Más capacidad no ayuda: cinco
+de las seis mejores combinaciones de la búsqueda tienen una sola capa oculta,
+y cinco de las seis peores tienen dos. 
+
+**Resultados.** La configuración elegida en el nivel 2 se reutiliza sin
+cambios en el nivel 1, como pide el enunciado. Sus hiperparámetros no se han
+optimizado para 6 clases.
+
+| Nivel | Mejor época | Val macro-F1 | Val accuracy | Test macro-F1 [IC 95 %] | Test accuracy |
+|---|---|---|---|---|---|
+| 2 (39 clases) | 83 | 0,3241 | 0,4198 | 0,3423 [0,3200, 0,3620] | 0,4360 |
+| 1 (6 clases) | 44 | 0,5922 | 0,6289 | 0,5938 [0,5758, 0,6109] | 0,6359 |
+
+El macro-F1 en test queda algo por encima del de validación, pero la
+diferencia está dentro de la incertidumbre del test, así
+que no hay señal de que la elección de hiperparámetros haya sobreajustado la
+validación. El MLP supera con claridad al baseline y a BERT congelado, pero
+queda por debajo de TF-IDF.
+
+**Curvas de aprendizaje.** Nivel 2, configuración elegida:
+
+![Curvas de aprendizaje del MLP, nivel 2](figures/mlp_w2v_curvas_nivel2.png)
+
+La pérdida de entrenamiento baja de forma continua hasta cerca de 1,1 y la de
+validación toca su mínimo en torno a la época 14 (≈ 2,3) y después **sube**
+hasta superar 3,1: la red se vuelve cada vez más segura de sus predicciones,
+también cuando se equivoca. Es un sobreajuste en términos de pérdida, aunque
+el dropout alto y el aprendizaje lento lo suavizan: con la configuración por
+defecto (sin ajustar los hiperparámetros) la pérdida de validación llegaba a 4,2 en la época 50. Sin embargo, el
+**macro-F1 de validación sigue mejorando** despacio (de 0,20 a 0,32), porque
+la métrica solo mira qué clase se predice y no con cuánta confianza. Por eso
+elegimos la época por macro-F1 y no por pérdida. Entre las épocas 60 y 93 el
+macro-F1 oscila entre 0,31 y 0,325, así que la época 83 no es un óptimo
+preciso. El entrenamiento terminó en la época 93 por early stopping (83 más
+10 de paciencia), antes del máximo de 100.
+
+![Curvas de aprendizaje del MLP, nivel 1](figures/mlp_w2v_curvas_nivel1.png)
+
+El patrón es el mismo que en el nivel 2, pero más suave. La pérdida de
+entrenamiento baja de 1,25 a ≈ 0,65. La de validación se aplana en torno a
+0,90 entre las épocas 12 y 22 aproximadamente y después sube despacio hasta
+≈ 1,00, es decir, un 11 % por encima de su mínimo (en el nivel 2 era un 36 %):
+hay sobreajuste en la pérdida, pero moderado. El macro-F1 de validación sigue
+mejorando de 0,51 a 0,59 y alcanza su máximo (0,5922) en la época 44, mucho
+después del mínimo de la pérdida, por lo que aquí también elegimos la época por
+macro-F1. El
+entrenamiento terminó en la época 54 por early stopping (44 más 10 de
+paciencia). La configuración elegida para 39 clases funciona razonablemente
+con 6.
+
 ## 3. Protocolo de evaluación
 
 - **Partición:** 70/15/15 estratificada (sección 1.3), la misma para todos los
@@ -324,6 +479,41 @@ ciencia con temas de negocio, sociedad o política, y que con los pesos
 congelados y una simple media de tokens el vocabulario científico de SciBERT
 aporta poco. Con fine-tuning el resultado podría ser distinto.
 
+### 4.3 Metadatos y texto con un mismo MLP
+
+La sección 4.1 compara un modelo lineal de metadatos con un modelo de texto
+distinto (TF-IDF). Para aislar el efecto de la **entrada** repetimos la
+comparación con la **misma red** (el MLP de la sección 2.3), los mismos
+splits y la misma métrica, cambiando solo lo que recibe
+(`src/mlp_extension.py`):
+
+| Variante | Entrada | Columnas |
+|---|---|---|
+| Solo texto | Word2Vec (GloVe), estandarizado con train | 300 |
+| Solo metadatos | Las 25 variables de `src/metadata.py` | 25 |
+| Texto + metadatos | Los dos vectores concatenados | 325 |
+
+La fusión es por **concatenación**: se pega el vector de texto con el de
+metadatos y un único MLP aprende a pesar ambos grupos de columnas. Los
+metadatos no pasan por Word2Vec, porque son magnitudes y categorías y no
+palabras. Para que la diferencia se deba a la entrada y no al ajuste, las tres
+variantes usan la configuración elegida para el texto (sección 2.3), y el
+test se evalúa una sola vez al final.
+
+**Resultados (nivel 2):**
+
+| Modelo (MLP) | Entrada | Val macro-F1 | Test macro-F1 [IC 95 %] | Test accuracy |
+|---|---|---|---|---|
+| Solo metadatos | 25 | 0,387 | 0,0351 [0,0304, 0,0398] | 0,0610 |
+| Solo texto (Word2Vec) | 300 | 0,3241 | 0,3423 [0,3200, 0,3620] | 0,4360 |
+| Texto + metadatos | 325 | 0,3353 | 0,3393 [0,3181, 0,3572] | 0,4410 |
+
+El F1 de cada una de las 39 clases para las tres variantes se genera en
+`results/extension_f1_por_clase_nivel2_test.csv`.
+
+Los metadatos alcanzan el 12 % del macro-F1 del texto en validación y el 10 % en test. Se puede concluir que por si solos apenas aportan información para clasificar los proyectos. Si los combinamos al texto la diferencia que se aprecia es mínima.
+
+
 ## 5. Análisis de errores
 
 Analizamos los errores del modelo TF-IDF + regresión logística en test
@@ -386,6 +576,51 @@ information sciences*, y un sistema de propulsión marina etiquetado como
 aislados, pero coherentes con la advertencia del enunciado sobre cómo se
 generaron las etiquetas.
 
+### 5.5 Matriz de confusión del MLP (Word2Vec)
+
+Con (`src/plot_confusion.py`) se obtiene la matriz de confusión para la clasificación del MLP usando como entrada los vectores de Word2Vec.
+
+![Matriz de confusión del MLP sobre Word2Vec](figures/confusion_w2v_glove300_mlp_nivel2_test.png)
+
+| Medida (test, nivel 2) | TF-IDF | MLP (Word2Vec) |
+|---|---|---|
+| Errores entre categorías hermanas (mismo nivel 1) | 33,9 % | 35,5 % |
+| Lo esperado si el error fuera al azar | 16,5 % | 16,4 % |
+
+Los errores del MLP son de tipo parecido a los de TF-IDF: el 35,5 % cae en una
+categoría hermana, más del doble de lo esperado por azar (16,4 %), frente al
+33,9 % de TF-IDF (esperado 16,5 %).
+
+Las diez confusiones más frecuentes en test (nivel 2):
+
+| Clase real | Clase predicha | Proyectos | % de la clase real | ¿Hermanas? |
+|---|---|---|---|---|
+| *biological sciences* | *basic medicine* | 47 | 9 % | No |
+| *computer and information sciences* | *electrical engineering, electronic engineering, information engineering* | 37 | 8 % | No |
+| *biological sciences* | *medical biotechnology* | 35 | 7 % | No |
+| *basic medicine* | *clinical medicine* | 34 | 12 % | Sí |
+| *clinical medicine* | *basic medicine* | 33 | 12 % | Sí |
+| *physical sciences* | *nanotechnology* | 29 | 7 % | No |
+| *basic medicine* | *medical biotechnology* | 29 | 10 % | Sí |
+| *biological sciences* | *clinical medicine* | 29 | 6 % | No |
+| *biological sciences* | *agriculture, forestry, and fisheries* | 28 | 5 % | No |
+| *basic medicine* | *health sciences* | 28 | 10 % | Sí |
+
+Ninguna confusión domina: la mayor es el 12 % de su clase real y las diez
+suman 329 de los 2.706 errores (≈ 12 %), así que el error está repartido entre
+muchas parejas de clases. Las más frecuentes son entre áreas próximas
+temáticamente. La frontera entre ciencias de la vida y medicina concentra
+buena parte: *basic medicine* interviene en 5 de las 10 y *biological sciences*
+es la clase real en 4 de ellas (se predice como *basic medicine*, *medical
+biotechnology*, *clinical medicine* y *agriculture, forestry, and fisheries*).
+Seis de las diez cruzan de grupo, pero con sentido temático (por ejemplo,
+*computer and information sciences* como *electrical engineering…* o
+*physical sciences* como *nanotechnology*), y las cuatro restantes son entre
+hermanas del grupo de medicina.
+
+*Por tanto*, los errores del MLP no son aleatorios: se concentran en áreas
+vecinas, igual que en TF-IDF.
+
 ## Cómo reproducir
 
 1. Colocar `projects.xlsx` en `data/` (no se incluye en el repositorio).
@@ -401,3 +636,20 @@ generaron las etiquetas.
 4. El notebook `3_bert_sklearn.ipynb` necesita además los ficheros de
    embeddings (`emb_*.npy` y `emb_*_ids.npy`); hay que subirlos a la sesión de
    Colab junto con los de `data/`.
+
+5. **Word2Vec + MLP y extensión** (se ejecutan en local, no necesitan GPU; el
+   primer paso descarga GloVe y necesita conexión). Desde `src/`:
+
+   ```
+   python w2v_features.py              # calcula y guarda la matriz de 300 dimensiones
+   python mlp_w2v.py --nivel 2         # búsqueda, entrenamiento y evaluación en val y test
+   python mlp_w2v.py --nivel 1         # reutiliza la mejor configuración del nivel 2
+   python plot_curves_mlp.py           # curvas de aprendizaje (figures/)
+   python plot_confusion.py --nivel 2  # matriz de confusión en test (figures/)
+   python mlp_extension.py --nivel 2   # solo metadatos y texto + metadatos
+   ```
+
+   El nivel 2 no repite la búsqueda si ya existe `results/mlp_w2v_best_cfg.json`:
+   hay que borrarlo si cambian los splits, las etiquetas o el espacio de
+   búsqueda. Estos pasos necesitan además `torch`, `gensim` y `matplotlib`
+   (en `requirements.txt`).
