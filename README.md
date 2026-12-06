@@ -186,7 +186,16 @@ aparece en más del 30 % de los resúmenes.
 **Configuración final:** `TfidfVectorizer(min_df=5, max_df=0.5,
 ngram_range=(1, 2), sublinear_tf=True)` y regresión logística con C=10.
 
+### 2.2 Embeddings BERT congelados + regresión logística
 
+Sobre los vectores de BERT base (`bert-base-uncased`, media de los tokens, 768
+dimensiones, generados con GPU en colab sobre el texto sin preprocesar) entrenamos la
+misma regresión logística que con TF-IDF, con `class_weight="balanced"` y los
+vectores estandarizados con las medias de train. Elegimos `C` en validación
+entre 0,001 y 10: el mejor fue C=0,01 (macro-F1 de validación 0,302), que se
+mantuvo para el nivel 1. Los pesos de BERT permanecen congelados.
+Los embeddings no están en el repositorio por su tamaño y el
+código está en `notebooks/3_bert_sklearn.ipynb`.
 
 ## 3. Protocolo de evaluación
 
@@ -204,24 +213,53 @@ ngram_range=(1, 2), sublinear_tf=True)` y regresión logística con C=10.
   anchura de unos ±0,02 de macro-F1, así que diferencias menores de unos
   2 puntos no deben interpretarse sin esta prueba.
 
-| Modelo (test) | Nivel | Macro-F1 | IC 95 % | Accuracy |
-|---|---|---|---|---|
-| Baseline (clase mayoritaria) | 2 | 0,0050 | [0,0046, 0,0054] | 0,1084 |
-| Solo metadatos (regresión logística) | 2 | 0,0168 | [0,0129, 0,0206] | 0,0192 |
-| **TF-IDF + regresión logística** | 2 | **0,4178** | [0,3934, 0,4356] | 0,5450 |
-| Baseline (clase mayoritaria) | 1 | 0,0938 | [0,0913, 0,0962] | 0,3918 |
-| **TF-IDF + regresión logística** | 1 | **0,6530** | [0,6328, 0,6711] | 0,6903 |
+| Modelo (test) | Nivel 2: macro-F1 [IC 95 %] | Nivel 1: macro-F1 [IC 95 %] |
+|---|---|---|
+| Baseline (clase mayoritaria) | 0,0050 [0,0046, 0,0054] | 0,0938 [0,0913, 0,0962] |
+| Solo metadatos (regresión logística) | 0,0168 [0,0129, 0,0206] | — |
+| **TF-IDF + regresión logística** | **0,4178 [0,3934, 0,4356]** | **0,6530 [0,6328, 0,6711]** |
+| Word2Vec (GloVe) + MLP | 0,3423 [0,3200, 0,3620] | 0,5938 [0,5758, 0,6109] |
+| BERT genérico (congelado) + regresión logística | 0,2957 [0,2799, 0,3094] | 0,5775 [0,5601, 0,5932] |
+| SciBERT (congelado) + regresión logística | 0,2873 [0,2714, 0,2999] | 0,5644 [0,5476, 0,5800] |
+
+*Word2Vec (GloVe de 300 dimensiones) + MLP se describe en la sección correspondiente de este informe.*
 
 TF-IDF supera de forma significativa al baseline (+0,413, IC [0,388, 0,430])
 y al clasificador de metadatos (+0,401, IC [0,377, 0,419]).
+
+### 3.1 Comparación de representaciones
+
+En los dos niveles el orden es **TF-IDF > Word2Vec > BERT**, y todas las
+diferencias son significativas según el bootstrap pareado:
+
+| Diferencia de macro-F1 (test) | Nivel 2 [IC 95 %] | Nivel 1 [IC 95 %] |
+|---|---|---|
+| TF-IDF − Word2Vec | +0,076 [+0,050, +0,097] | +0,059 [+0,044, +0,076] |
+| TF-IDF − BERT | +0,122 [+0,101, +0,141] | +0,076 [+0,058, +0,092] |
+| Word2Vec − BERT | +0,047 [+0,030, +0,065] | +0,016 [+0,003, +0,030] |
+
+El ranking **no cambia** al pasar al primer nivel, pero las diferencias se
+reducen, sobre todo entre Word2Vec y BERT, cuya diferencia en el nivel 1 apenas
+se separa de cero. Dos matices: Word2Vec usa una red MLP y las otras dos
+regresión logística, así que la comparación mezcla representación y algoritmo;
+y en BERT los pesos están congelados, por lo que estos resultados no
+representan lo que se obtiene con fine-tuning.
+
+Hemos hecho varias comparaciones con un nivel de confianza del 95 % cada una, así
+que alguna diferencia puede salir «significativa» por azar. Las más ajustadas
+(Word2Vec frente a BERT en el nivel 1, y SciBERT frente a BERT en el nivel 1)
+deben interpretarse con cautela.
 
 ## 4. Extensión: ¿qué aporta el texto?
 
 Los metadatos de un proyecto (coste, financiación, duración, países) no tienen
 relación directa con su resumen. La extensión se pregunta cuánto de lo que
 consigue un modelo de texto podría obtenerse **sin leer los resúmenes**. Para
-ello comparamos tres clasificadores: solo metadatos, solo texto y ambos
-combinados.
+ello comparamos un clasificador que usa solo metadatos con otro que usa solo
+el texto.
+
+Como segunda extensión, comparamos los embeddings de un modelo genérico (BERT)
+con los de uno especializado en textos científicos (SciBERT) en la sección 4.2.
 
 ### 4.1 Clasificador solo con metadatos
 
@@ -267,6 +305,24 @@ desbalanceadas.
 (por ejemplo, un random forest) podría captar combinaciones de variables,
 aunque es poco probable que cambie la conclusión dada la distancia con el
 texto.
+
+### 4.2 BERT genérico frente a SciBERT
+
+Repetimos el clasificador con los vectores de SciBERT
+(`allenai/scibert_scivocab_uncased`, mismas condiciones; mejor C=0,003).
+
+| | Nivel 2 | Nivel 1 |
+|---|---|---|
+| BERT genérico | 0,2957 | 0,5775 |
+| SciBERT | 0,2873 | 0,5644 |
+| Diferencia (SciBERT − BERT) [IC 95 %] | −0,008 [−0,023, +0,006] (no significativa) | −0,013 [−0,024, −0,002] |
+
+El modelo especializado en textos científicos **no mejora** al genérico: en
+el nivel 2 la diferencia no es significativa y en el nivel 1 es pequeña y
+desfavorable. Una explicación posible es que los resúmenes de H2020 combinan
+ciencia con temas de negocio, sociedad o política, y que con los pesos
+congelados y una simple media de tokens el vocabulario científico de SciBERT
+aporta poco. Con fine-tuning el resultado podría ser distinto.
 
 ## 5. Análisis de errores
 
@@ -335,8 +391,13 @@ generaron las etiquetas.
 1. Colocar `projects.xlsx` en `data/` (no se incluye en el repositorio).
 2. Instalar las dependencias y el modelo de SpaCy:
 
+   ```
    pip install -r requirements.txt
    python -m spacy download en_core_web_sm
+   ```
 
 3. Los notebooks están pensados para Google Colab: subir a la sesión los
    ficheros de `data/` y `src/` que indica la primera celda de cada uno.
+4. El notebook `3_bert_sklearn.ipynb` necesita además los ficheros de
+   embeddings (`emb_*.npy` y `emb_*_ids.npy`); hay que subirlos a la sesión de
+   Colab junto con los de `data/`.
