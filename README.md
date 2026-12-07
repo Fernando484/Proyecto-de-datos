@@ -239,7 +239,7 @@ a GloVe (*COVID*, *blockchain*, *bioeconomy*) y vocabulario técnico (*CRISPR*,
 como OOV. Es decir, parte del vocabulario especializado que podría ayudar a
 distinguir clases queda fuera del promedio. Otra limitación es que la media
 cuenta cada aparición por igual, destruye el orden de las palabras y diluye el
-contenido de los resúmenes largos. A continuación se muestra una lista con las 20 OOV más frecuentes ordenadas por sun número de apariciones.
+contenido de los resúmenes largos. A continuación se muestra una lista con las 20 OOV más frecuentes ordenadas por su número de apariciones.
 
 | Posición | Palabra OOV | Apariciones |
 |---|---|---|
@@ -372,10 +372,12 @@ con 6.
 |---|---|---|
 | Baseline (clase mayoritaria) | 0,0050 [0,0046, 0,0054] | 0,0938 [0,0913, 0,0962] |
 | Solo metadatos (regresión logística) | 0,0168 [0,0129, 0,0206] | — |
-| **TF-IDF + regresión logística** | **0,4178 [0,3934, 0,4356]** | **0,6530 [0,6328, 0,6711]** |
+| TF-IDF + regresión logística | 0,4178 [0,3934, 0,4356] | 0,6530 [0,6328, 0,6711] |
 | Word2Vec (GloVe) + MLP | 0,3423 [0,3200, 0,3620] | 0,5938 [0,5758, 0,6109] |
 | BERT genérico (congelado) + regresión logística | 0,2957 [0,2799, 0,3094] | 0,5775 [0,5601, 0,5932] |
 | SciBERT (congelado) + regresión logística | 0,2873 [0,2714, 0,2999] | 0,5644 [0,5476, 0,5800] |
+| Fine-tuning BERT (genérico) | 0,4276 [0,4016, 0,4485] | **0,6845 [0,6637, 0,7033]** |
+| Fine-tuning SciBERT | **0,4442 [0,4191, 0,4643]** | 0,6790 [0,6579, 0,6980] |
 
 *Word2Vec (GloVe de 300 dimensiones) + MLP se describe en la sección correspondiente de este informe.*
 
@@ -400,10 +402,34 @@ regresión logística, así que la comparación mezcla representación y algorit
 y en BERT los pesos están congelados, por lo que estos resultados no
 representan lo que se obtiene con fine-tuning.
 
-Hemos hecho varias comparaciones con un nivel de confianza del 95 % cada una, así
+Esta comparación se hace con los embeddings congelados; el fine-tuning se
+analiza en la sección 3.2.
+
+Hemos hecho unas veinte comparaciones con un nivel de confianza del 95 % cada una, así
 que alguna diferencia puede salir «significativa» por azar. Las más ajustadas
 (Word2Vec frente a BERT en el nivel 1, y SciBERT frente a BERT en el nivel 1)
 deben interpretarse con cautela.
+
+### 3.2 Fine-tuning frente al resto
+
+| Diferencia de macro-F1 (test) | Nivel 2 [IC 95 %] | Nivel 1 [IC 95 %] |
+|---|---|---|
+| Fine-tuning SciBERT − TF-IDF | +0,026 [+0,0001, +0,054] | +0,026 [+0,006, +0,047] |
+| Fine-tuning BERT − TF-IDF | +0,010 [−0,016, +0,037] (no sig.) | +0,031 [+0,012, +0,053] |
+| Fine-tuning SciBERT − fine-tuning BERT | +0,017 [−0,002, +0,035] (no sig.) | −0,006 [−0,023, +0,012] (no sig.) |
+| Fine-tuning BERT − BERT congelado | +0,132 [+0,105, +0,154] | +0,107 [+0,087, +0,126] |
+| Fine-tuning SciBERT − SciBERT congelado | +0,157 [+0,132, +0,180] | +0,115 [+0,094, +0,134] |
+
+Actualizar los pesos del Transformer mejora de forma muy clara a usarlo como
+extractor congelado (entre 11 y 16 puntos). Frente a TF-IDF, el resultado
+depende de la granularidad: con 6 clases el fine-tuning lo supera de forma
+significativa, pero con 39 clases solo SciBERT lo hace, y por un margen
+que apenas excluye el cero (límite inferior +0,0001), por lo que lo tratamos
+como indicio y no como una conclusión firme. Entre BERT y SciBERT ajustados
+no hay diferencia significativa en ningún nivel. Por tanto, el ranking de
+las representaciones **sí cambia** con la granularidad: el modelo ajustado
+se separa de TF-IDF en el nivel 1 y queda prácticamente empatado en el
+nivel 2.
 
 ## 4. Extensión: ¿qué aporta el texto?
 
@@ -477,7 +503,8 @@ el nivel 2 la diferencia no es significativa y en el nivel 1 es pequeña y
 desfavorable. Una explicación posible es que los resúmenes de H2020 combinan
 ciencia con temas de negocio, sociedad o política, y que con los pesos
 congelados y una simple media de tokens el vocabulario científico de SciBERT
-aporta poco. Con fine-tuning el resultado podría ser distinto.
+aporta poco. Con fine-tuning tampoco aparece una diferencia significativa
+entre ambos (sección 3.2).
 
 ### 4.3 Metadatos y texto con un mismo MLP
 
@@ -504,7 +531,7 @@ test se evalúa una sola vez al final.
 
 | Modelo (MLP) | Entrada | Val macro-F1 | Test macro-F1 [IC 95 %] | Test accuracy |
 |---|---|---|---|---|
-| Solo metadatos | 25 | 0,387 | 0,0351 [0,0304, 0,0398] | 0,0610 |
+| Solo metadatos | 25 | 0,0387 | 0,0351 [0,0304, 0,0398] | 0,0610 |
 | Solo texto (Word2Vec) | 300 | 0,3241 | 0,3423 [0,3200, 0,3620] | 0,4360 |
 | Texto + metadatos | 325 | 0,3353 | 0,3393 [0,3181, 0,3572] | 0,4410 |
 
