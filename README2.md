@@ -206,8 +206,10 @@ vector no está entrenado para resumir frases completas; el *mean pooling*
 da representaciones más ricas para clasificadores posteriores.
 
 **Textos largos.** Los resúmenes se truncan a **512 tokens** (límite de
-entrada de BERT). La mayoría de los resúmenes de H2020 superan esa
-longitud, por lo que el truncamiento afecta a gran parte del corpus.
+entrada de BERT). Según el análisis exploratorio, solo una **minoría muy
+pequeña** de los resúmenes supera esa longitud (el 90 % tiene menos de 400
+palabras, equivalentes a unos 300 tokens), por lo que el truncamiento afecta
+a una fracción reducida del corpus.
 
 ### 2.3 Word2Vec (GloVe) + MLP
 
@@ -369,7 +371,7 @@ con 6.
 Además de usar BERT como extractor de características congelado, hemos
 entrenado por fine-tuning dos modelos de Hugging Face: `bert-base-uncased`
 (genérico) y `allenai/scibert_scivocab_uncased` (SciBERT, especializado en
-otexto científico). En este caso los pesos del Transformer se actualizan con
+texto científico). En este caso los pesos del Transformer se actualizan con
 las etiquetas del problema, a diferencia de la sección 2.2.
 
 **Hiperparámetros.** Se usaron los mismos para ambos modelos y ambos niveles:
@@ -394,21 +396,23 @@ hora** en Google Colab con GPU T4.
 **Resultados.** Se entrenaron y evaluaron cuatro combinaciones (modelo ×
 nivel):
 
-| Modelo | Nivel | Clases | Train Loss | Val Loss | **F1 Macro** | **Accuracy** |
-|---|---|---|---|---|---|---|
-| BERT base | Nivel 1 | 6 | 0,417 | 0,981 | **0,665** | **0,721** |
-| SciBERT | Nivel 1 | 6 | 0,381 | 1,178 | **0,662** | **0,711** |
-| BERT base | Nivel 2 | 39 | 1,003 | 1,548 | **0,414** | **0,589** |
-| SciBERT | Nivel 2 | 39 | ~1,43 | ~1,55 | **0,464** | **0,593** |
+| Modelo | Nivel | Clases | Eval Loss | **F1 Macro (test)** | **Accuracy (test)** |
+|---|---|---|---|---|---|
+| BERT base | Nivel 1 | 6 | 0,9220 | **0,6845** | **0,7286** |
+| SciBERT | Nivel 1 | 6 | 0,8768 | **0,6790** | **0,7282** |
+| BERT base | Nivel 2 | 39 | 1,4956 | **0,4276** | **0,6109** |
+| SciBERT | Nivel 2 | 39 | 1,5189 | **0,4442** | **0,6048** |
 
 
-**Interpretación.** En **nivel 1** (6 clases generales), BERT y SciBERT
-dan prácticamente el mismo resultado (0,665 vs 0,662 de macro-F1), por lo que
-no hay diferencia significativa. En **nivel 2** (39 clases específicas),
-SciBERT mejora modestamente respecto a BERT base (0,464 vs 0,414), lo que
-sugiere que el vocabulario científico especializado ayuda cuando la tarea de
-clasificación es de gran detalle. Este resultado contrasta con los
-embeddings congelados (sección 4.2), donde SciBERT no superaba a BERT.
+**Interpretación.** Estos valores son de **test** (evaluación única por
+modelo). En **nivel 1** (6 clases generales), BERT y SciBERT dan prácticamente
+el mismo resultado (0,6845 vs 0,6790 de macro-F1), por lo que no hay
+diferencia significativa. En **nivel 2** (39 clases específicas), SciBERT
+mejora ligeramente respecto a BERT base (0,4442 vs 0,4276 de macro-F1),
+sugiriendo que el vocabulario científico especializado aporta una ventaja
+modesta cuando la tarea de clasificación es de gran detalle. Este resultado
+contrasta con los embeddings congelados (sección 4.2), donde SciBERT no
+superaba a BERT.
 
 
 
@@ -419,13 +423,13 @@ curvas de métricas (F1 Macro y Accuracy por época) para cada combinación:
 
 **BERT base — Nivel 1 (6 clases)**
 
-   ![Curva de pérdida — BERT nivel 2](figures/trainvsvalidationT1B.jpg)
-   ![F1 Macro y Accuracy — BERT nivel 2](figures/F1vsaccuracyT1B.png)
+   ![Curva de pérdida — BERT nivel 1](figures/trainvsvalidationT1B.jpg)
+   ![F1 Macro y Accuracy — BERT nivel 1](figures/F1vsaccuracyT1B.png)
 
 **SciBERT — Nivel 1 (6 clases)**
 
-  ![Curva de pérdida — BERT nivel 2](figures/trainvsvalidationT1S.jpg)
-  ![F1 Macro y Accuracy — BERT nivel 2](figures/F1vsaccuracyT1S.png)
+  ![Curva de pérdida — SciBERT nivel 1](figures/trainvsvalidationT1S.jpg)
+  ![F1 Macro y Accuracy — SciBERT nivel 1](figures/F1vsaccuracyT1S.png)
 
 
 **BERT base — Nivel 2 (39 clases)**
@@ -436,8 +440,8 @@ curvas de métricas (F1 Macro y Accuracy por época) para cada combinación:
 
 **SciBERT — Nivel 2 (39 clases)**
 
-   ![Curva de pérdida — BERT nivel 2](figures/trainvsvalidationT2S.jpg)
-   ![F1 Macro y Accuracy — BERT nivel 2](figures/F1vsaccuracyT2S.png)
+   ![Curva de pérdida — SciBERT nivel 2](figures/trainvsvalidationT2S.jpg)
+   ![F1 Macro y Accuracy — SciBERT nivel 2](figures/F1vsaccuracyT2S.png)
 
 
 ## 3. Protocolo de evaluación
@@ -592,7 +596,7 @@ test se evalúa una sola vez al final.
 
 | Modelo (MLP) | Entrada | Val macro-F1 | Test macro-F1 [IC 95 %] | Test accuracy |
 |---|---|---|---|---|
-| Solo metadatos | 25 | 0,387 | 0,0351 [0,0304, 0,0398] | 0,0610 |
+| Solo metadatos | 25 | 0,0387 | 0,0351 [0,0304, 0,0398] | 0,0610 |
 | Solo texto (Word2Vec) | 300 | 0,3241 | 0,3423 [0,3200, 0,3620] | 0,4360 |
 | Texto + metadatos | 325 | 0,3353 | 0,3393 [0,3181, 0,3572] | 0,4410 |
 
