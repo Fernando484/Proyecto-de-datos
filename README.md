@@ -1,6 +1,20 @@
 # Proyecto-de-datos
 Proyecto de la asignatura de Tratamiento de Datos
 
+Clasificamos 31.982 resúmenes de proyectos europeos H2020 en las áreas del
+vocabulario EuroSciVoc (39 clases en el nivel 2 y 6 en el nivel 1), con la
+metodología de la asignatura: partición fija 70/15/15, hiperparámetros en
+validación, test una sola vez y macro-F1 con intervalos de confianza.
+
+**Resultado principal (test, macro-F1 del nivel 2):** TF-IDF + regresión
+logística 0,418; Word2Vec + MLP 0,342; BERT congelado 0,296; fine-tuning de
+BERT 0,428 y de SciBERT 0,444. El fine-tuning supera claramente a los embeddings
+congelados y solo iguala a TF-IDF en el nivel fino (sección 3.2).
+
+**Contenido:** 1 Datos · 2 Modelos · 3 Evaluación y comparaciones ·
+4 Extensión (metadatos, BERT vs SciBERT) · 5 Análisis de errores ·
+6 Conclusiones y limitaciones.
+
 ## 1. Datos y construcción de la etiqueta
 
 ### 1.1 Datos
@@ -62,8 +76,7 @@ las 400 palabras.
 ![Longitud de los resúmenes](figures/longitud_resumenes.png)
 
 *Por tanto*, casi ningún resumen requiere un tratamiento especial por longitud,
-aunque la medición en tokens para los modelos contextuales se hará con el
-tokenizador de cada modelo. Hay algún resumen extremadamente corto, con menos de 20 palabras.
+aunque la longitud en tokens depende del tokenizador de cada modelo, el truncamiento a 512 tokens se trata en las secciones 2.2 y 2.4.
 
 **Proyectos por año de inicio.** El programa arranca en 2014 con 380
 proyectos, se mantiene entre 4.300 y 5.600 por año de 2015 a 2021 (máximo en
@@ -158,8 +171,7 @@ regularización) y elegimos por **macro-F1 en validación**, sin usar test:
 
 La regresión logística con C=10 obtiene el mejor resultado; con valores
 mayores de `C` el rendimiento baja por sobreajuste. Las diferencias entre las
-cuatro mejores configuraciones (0,376–0,386) son pequeñas y se evaluarán con
-bootstrap antes de sacar conclusiones.
+cuatro mejores configuraciones (0,376–0,386) son pequeñas y la elección se apoya solo en validación, no la consideramos concluyente frente a la SVM.
 
 **Ajuste del TF-IDF.** Con la regresión logística (C=10) fija, probamos
 variantes del TF-IDF cambiando un parámetro cada vez, y después combinando
@@ -196,6 +208,19 @@ entre 0,001 y 10: el mejor fue C=0,01 (macro-F1 de validación 0,302), que se
 mantuvo para el nivel 1. Los pesos de BERT permanecen congelados.
 Los embeddings no están en el repositorio por su tamaño y el
 código está en `notebooks/3_bert_sklearn.ipynb`.
+
+**Cómo se obtiene el vector por documento.** Cada resumen se pasa por el
+Transformer *encoder-only* y se obtiene un vector oculto por token. Para
+convertirlo en un único vector por documento usamos **mean pooling** (media
+aritmética de los vectores de todos los tokens, ignorando el padding). No
+usamos el token `[CLS]` porque en modelos congelados (sin fine-tuning) ese
+vector no está entrenado para resumir frases completas.
+
+**Textos largos.** Los resúmenes se truncan a **512 tokens** (límite de
+entrada de BERT); los tokens que exceden ese límite se descartan. Según el EDA
+(sección 1.5), solo el 0,06 % de los resúmenes supera las 400 palabras, por lo
+que el truncamiento afecta a muy pocos proyectos.
+
 
 ### 2.3 Word2Vec (GloVe) + MLP
 
@@ -352,6 +377,89 @@ entrenamiento terminó en la época 54 por early stopping (44 más 10 de
 paciencia). La configuración elegida para 39 clases funciona razonablemente
 con 6.
 
+### 2.4 Fine-tuning con Transformers (BERT y SciBERT) 
+
+Además de usar BERT como extractor de características congelado, hemos
+entrenado por fine-tuning dos modelos de Hugging Face: `bert-base-uncased`
+(genérico) y `allenai/scibert_scivocab_uncased` (SciBERT, especializado en
+texto científico). En este caso los pesos del Transformer se actualizan con
+las etiquetas del problema, a diferencia de la sección 2.2.
+
+**Hiperparámetros.** Se usaron los mismos para ambos modelos y ambos niveles:
+
+| Hiperparámetro | Valor |
+|---|---|
+| Learning rate | 2e-5 |
+| Batch size (train / eval) | 8 |
+| Épocas | 4 |
+| Weight decay | 0,01 |
+| Evaluación | Por época |
+| Mejor modelo según | Macro-F1 de validación |
+| Precisión mixta | `fp16=True` (GPU de Colab) |
+| Semilla | 42 |
+
+**Textos largos.** Al igual que en los embeddings congelados, los resúmenes
+se **truncan a 512 tokens** durante el fine-tuning. No se hace *chunking*:
+los tokens que exceden el límite se descartan.
+
+**Tiempo de entrenamiento.** Cada fine-tuning tardó aproximadamente **1
+hora** en Google Colab con GPU T4.
+
+**Resultados.** Se entrenaron y evaluaron cuatro combinaciones (modelo ×
+nivel):
+
+| Modelo | Nivel | Clases | Eval Loss | **F1 Macro (test)** | **Accuracy (test)** |
+|---|---|---|---|---|---|
+| BERT base | Nivel 1 | 6 | 0,9220 | **0,6845** | **0,7286** |
+| SciBERT | Nivel 1 | 6 | 0,8768 | **0,6790** | **0,7282** |
+| BERT base | Nivel 2 | 39 | 1,4956 | **0,4276** | **0,6109** |
+| SciBERT | Nivel 2 | 39 | 1,5189 | **0,4442** | **0,6048** |
+
+
+**Interpretación.** Estos valores son de **test** (evaluación única por modelo).
+Con 6 clases en nivel 1, BERT y SciBERT dan prácticamente el mismo resultado (0,6845 frente
+a 0,6790). Con 39 clases SciBERT queda algo por encima (0,4442 frente a 0,4276),
+pero la diferencia no es significativa según el bootstrap pareado (sección 3.2),
+igual que ocurría con los embeddings congelados (sección 4.2). No hay, por
+tanto, evidencia de que el vocabulario científico de SciBERT aporte nada una vez
+ajustados los pesos.
+
+
+
+### Figuras del fine-tuning
+
+A continuación se muestran las curvas de pérdida (train vs validación) y las
+curvas de métricas (F1 Macro y Accuracy por época) para cada combinación:
+
+**BERT base — Nivel 1 (6 clases)**
+
+   ![Curva de pérdida — BERT nivel 1](figures/trainvsvalidationT1B.jpg)
+   ![F1 Macro y Accuracy — BERT nivel 1](figures/F1vsaccuracyT1B.png)
+
+**SciBERT — Nivel 1 (6 clases)**
+
+  ![Curva de pérdida — SciBERT nivel 1](figures/trainvsvalidationT1S.jpg)
+  ![F1 Macro y Accuracy — SciBERT nivel 1](figures/F1vsaccuracyT1S.png)
+
+
+**BERT base — Nivel 2 (39 clases)**
+
+   ![Curva de pérdida — BERT nivel 2](figures/trainvsvalidationT2B.jpg)
+   ![F1 Macro y Accuracy — BERT nivel 2](figures/F1vsaccuracyT2B.png)
+
+
+**SciBERT — Nivel 2 (39 clases)**
+
+   ![Curva de pérdida — SciBERT nivel 2](figures/trainvsvalidationT2S.jpg)
+   ![F1 Macro y Accuracy — SciBERT nivel 2](figures/F1vsaccuracyT2S.png)
+
+
+En las cuatro combinaciones la pérdida de entrenamiento baja de forma continua,
+mientras que la de validación deja de mejorar después de la primera o segunda época
+y después se mantiene o sube: el modelo empieza a sobreajustar. Por eso conservamos
+el punto con mejor macro-F1 de validación y no el de la última época. Las curvas
+de F1 y accuracy por época permiten ver en qué época se alcanza ese máximo.
+
 ## 3. Protocolo de evaluación
 
 - **Partición:** 70/15/15 estratificada (sección 1.3), la misma para todos los
@@ -379,7 +487,7 @@ con 6.
 | Fine-tuning BERT (genérico) | 0,4276 [0,4016, 0,4485] | **0,6845 [0,6637, 0,7033]** |
 | Fine-tuning SciBERT | **0,4442 [0,4191, 0,4643]** | 0,6790 [0,6579, 0,6980] |
 
-*Word2Vec (GloVe de 300 dimensiones) + MLP se describe en la sección correspondiente de este informe.*
+*Word2Vec (GloVe de 300 dimensiones) + MLP (descrito en la sección 2.3).*
 
 TF-IDF supera de forma significativa al baseline (+0,413, IC [0,388, 0,430])
 y al clasificador de metadatos (+0,401, IC [0,377, 0,419]).
@@ -543,29 +651,34 @@ Los metadatos alcanzan el 12 % del macro-F1 del texto en validación y el 10 % e
 
 ## 5. Análisis de errores
 
-Analizamos los errores del modelo TF-IDF + regresión logística en test
-(nivel 2): 2.183 errores sobre 4.798 proyectos (`notebooks/analisis_errores.ipynb`).
-Se repetirá con el mejor modelo del proyecto cuando estén todos los resultados.
+Analizamos los errores del mejor modelo del proyecto en el nivel 2, SciBERT con
+fine-tuning, en test: 1.896 errores sobre 4.798 proyectos (39,5 %;
+`notebooks/analisis_errores.ipynb`). Lo elegimos por ser el de mayor macro-F1 tanto
+en validación como en test (aunque su ventaja sobre TF-IDF y sobre BERT ajustado no es clara, sección 3.2). Con TF-IDF el mismo análisis daba 2.183 errores (45,5 %)
+y unas proporciones muy parecidas, que se muestran en la tabla.
 
 ### 5.1 ¿Confusiones razonables o no relacionadas?
 
-| Medida | Valor |
-|---|---|
-| Errores entre categorías hermanas (mismo nivel 1) | 33,9 % |
-| Lo esperado si el error fuera al azar | 16,5 % |
-| Errores en que la predicción es otra categoría del proyecto (descartada al construir la etiqueta) | 57,1 % |
-
-| Tipo de error | Errores | % |
+| Medida | SciBERT (fine-tuning) | TF-IDF |
 |---|---|---|
-| La predicción es otra área del proyecto | 1.246 | 57,1 % |
-| Hermana de la clase real, pero no área del proyecto | 296 | 13,6 % |
-| **Ni hermana ni área del proyecto** | **641** | **29,4 %** |
+| Errores entre categorías hermanas (mismo nivel 1) | 34,3 % | 33,9 % |
+| Lo esperado si el error fuera al azar | 16,6 % | 16,5 % |
+| Errores en que la predicción es otra categoría del proyecto (descartada al construir la etiqueta) | 53,3 % | 57,1 % |
 
-Los errores caen en una categoría hermana el doble de lo esperado por azar, y
-en más de la mitad de los casos el modelo predice **otra de las áreas que el
-proyecto también tiene**. Solo unos 3 de cada 10 errores son confusiones sin
-relación aparente (el 13,4 % del test). Si se aceptara como acierto cualquiera
-de las áreas del proyecto, el accuracy pasaría del 54,5 % al 80,5 %.
+| Tipo de error (SciBERT) | Errores | % |
+|---|---|---|
+| La predicción es otra área del proyecto | 1.010 | 53,3 % |
+| Hermana de la clase real, pero no área del proyecto | 287 | 15,1 % |
+| **Ni hermana ni área del proyecto** | **599** | **31,6 %** |
+
+Los errores caen en una categoría hermana el doble de lo esperado por azar, y en
+más de la mitad de los casos el modelo predice **otra de las áreas que el proyecto
+también tiene**. Solo unos 3 de cada 10 errores son confusiones sin relación
+aparente (el 12,5 % del test). Si se aceptara como acierto cualquiera de las
+áreas del proyecto, el accuracy pasaría del 60,5 % al 81,5 %.
+
+El fine-tuning reduce el número de errores, pero no cambia su naturaleza: la
+proporción de errores entre hermanas es prácticamente la misma que con TF-IDF.
 
 *Por tanto*, buena parte del error no se debe al modelo sino a la
 simplificación de la etiqueta (quedarnos con la primera área), lo que
@@ -576,32 +689,38 @@ confirma el techo descrito en el enunciado.
 Las clases están ordenadas por su categoría de nivel 1; las líneas rojas
 separan los grupos de hermanas.
 
-![Matriz de confusión TF-IDF](figures/matriz_confusion_tfidf.png)
+![Matriz de confusión SciBERT con fine-tuning](figures/matriz_confusion_scibert_ft.png)
 
-La diagonal domina y muchos errores quedan dentro de los bloques de hermanas
-(por ejemplo, entre las clases de humanidades). Algunas clases grandes
-(*computer and information sciences*, *biological sciences*, *environmental
-engineering*) atraen errores de muchas otras. Hay confusiones entre bloques con
-sentido temático: *veterinary sciences* se predice casi siempre como
-*biological sciences*, y *media and communications* como *computer and
-information sciences*.
+La diagonal domina con claridad, y buena parte de los errores quedan dentro de
+los bloques de hermanas. Hay confusiones entre bloques con sentido temático:
+*veterinary sciences* se reparte entre *basic medicine* y *biological sciences*,
+*media and communications* se predice sobre todo como *computer and information
+sciences*, y *other humanities* como *history and archaeology*.
+
+Cinco clases pequeñas casi nunca se predicen (sus columnas están en blanco):
+*other medical sciences*, *agricultural biotechnology*, *environmental
+biotechnology*, *media and communications* y *other humanities*. Como el modelo
+casi nunca las elige, su F1 es 0 y arrastran el macro-F1.
 
 ### 5.3 F1 por clase
 
-Las mejores clases alcanzan un F1 de 0,61–0,62 (*clinical medicine*,
-*physical sciences*, *medical biotechnology*). Las cinco peores tienen F1 = 0 y
-todas tienen entre 1 y 6 proyectos en test, por lo que su F1 es muy inestable;
-al pesar igual que las demás en el macro-F1, lo reducen notablemente.
+Las mejores clases alcanzan un F1 de 0,67–0,71 (*clinical medicine*, *physical
+sciences*, *basic medicine*). Las cinco peores tienen F1 = 0 y todas tienen entre 1
+y 9 proyectos en test, por lo que su F1 es muy inestable; al pesar igual que las
+demás en el macro-F1, lo reducen notablemente.
 
 ### 5.4 Ejemplos
 
-En algunos errores sin relación aparente, la predicción parece más razonable
-que la etiqueta: un proyecto de software para renovación de edificios
-etiquetado como *political sciences* se predice como *computer and
-information sciences*, y un sistema de propulsión marina etiquetado como
-*economics and business* se predice como *physical sciences*. Son casos
-aislados, pero coherentes con la advertencia del enunciado sobre cómo se
-generaron las etiquetas.
+Entre los errores sin relación aparente hay casos en que la etiqueta o la
+predicción son discutibles. Un proyecto sobre análisis de la diferenciación
+neuronal en células individuales, etiquetado como *medical biotechnology*, se
+predice como *biological sciences*, lo cual es razonable. Un proyecto de
+evaluación del impacto social de tecnologías de helicópteros, etiquetado como
+*mechanical engineering*, se predice como *economics and business*, porque su
+resumen habla sobre todo de societal benefits. Otros son errores genuinos
+del modelo: un proyecto de terapia celular para el ictus, etiquetado como *medical
+biotechnology*, se predice como *economics and business*. Son casos aislados, pero
+coherentes con la advertencia del enunciado sobre cómo se generaron las etiquetas.
 
 ### 5.5 Matriz de confusión del MLP (Word2Vec)
 
@@ -648,6 +767,50 @@ hermanas del grupo de medicina.
 *Por tanto*, los errores del MLP no son aleatorios: se concentran en áreas
 vecinas, igual que en TF-IDF.
 
+## 6. Conclusiones y limitaciones
+
+**Conclusiones.**
+
+- **Entre los modelos sin fine-tuning, TF-IDF es el mejor** (0,418 frente a 0,342
+  de Word2Vec + MLP y 0,296 de BERT congelado), y no necesita GPU. Word2Vec ocupa
+  un lugar intermedio: supera a BERT congelado, pero no a TF-IDF. En el MLP,
+  ajustar hiperparámetros apenas ayudó (+0,013 en validación) y más capas no mejoraron.
+
+- **El fine-tuning es lo que más mejora el resultado.** Ajustar los pesos de BERT o
+  SciBERT sube el macro-F1 entre 11 y 16 puntos respecto a usar los mismos modelos
+  como extractores congelados (sección 3.2).
+- **Frente a TF-IDF, el resultado depende de la granularidad.** Con 6 clases el
+  fine-tuning supera de forma significativa a TF-IDF (+0,03). Con 39 clases solo
+  SciBERT lo supera, y por un margen que apenas excluye el cero, así que lo tomamos
+  como indicio y no como conclusión firme. Un modelo mucho más sencillo (TF-IDF +
+  regresión logística) queda a la par del Transformer en el nivel más fino.
+- **SciBERT no aporta una ventaja demostrable sobre BERT genérico**, ni congelado
+  ni con fine-tuning: las diferencias no son significativas (secciones 3.2 y 4.2).
+- **El texto es la fuente de información.** Los metadatos por sí solos apenas superan
+  al azar (sección 4) y no mejoran cuando se añaden al texto, ni con regresión logística (4.1) ni con un MLP (4.3).
+- **Los errores no son aleatorios**: se concentran en áreas vecinas del mismo nivel 1
+  y, a menudo, en otra de las áreas que el propio proyecto tiene asignadas
+  (sección 5).
+
+**Limitaciones.**
+
+- **Etiqueta ruidosa.** Cada proyecto tiene varios códigos EuroSciVoc y usamos solo
+  el primero válido, por lo que parte de los «errores» son clasificaciones
+  razonables de otra área del mismo proyecto.
+- **Desbalanceo y clases pequeñas.** Con 39 clases, el macro-F1 es muy sensible a
+  las clases con pocos proyectos en test.
+- **Truncamiento a 512 tokens** en BERT y SciBERT; los pocos resúmenes más largos
+  pierden su final.
+- **Una sola semilla y una sola partición.** Los intervalos de confianza recogen la
+  variabilidad del test, pero no la del entrenamiento (en fine-tuning puede ser
+  de varios puntos).
+- **Hiperparámetros de fine-tuning no optimizados.** Se usaron los mismos para los
+  cuatro modelos, sin búsqueda en validación.
+- **Representación y algoritmo mezclados.** Word2Vec usa un MLP y el resto regresión
+  logística (sección 3.1).
+- **Comparaciones múltiples.** Unas veinte comparaciones al 95 %: alguna diferencia
+  puede salir significativa por azar.
+
 ## Cómo reproducir
 
 1. Colocar `projects.xlsx` en `data/` (no se incluye en el repositorio).
@@ -680,3 +843,25 @@ vecinas, igual que en TF-IDF.
    hay que borrarlo si cambian los splits, las etiquetas o el espacio de
    búsqueda. Estos pasos necesitan además `torch`, `gensim` y `matplotlib`
    (en `requirements.txt`).
+
+6. **Fine-tuning** (Colab con GPU T4, aprox. 1 h por modelo y nivel). Entrena
+   `bert-base-uncased` y `allenai/scibert_scivocab_uncased` con los
+   hiperparámetros de la sección 2.4 y guarda las predicciones de test.
+
+7. **Intervalos y comparaciones** (`notebooks/4_comparaciones.ipynb`, en Colab).
+   Subir a la sesión `eval.py`, `config.py`, `significance.py`, la carpeta
+   `results/` y los cuatro CSV de predicciones del fine-tuning. El notebook los
+   convierte al formato común, calcula los intervalos del 95 % de todos los
+   modelos y las comparaciones por bootstrap pareado de las secciones 3.1 y 3.2.
+
+## Referencias
+
+- Devlin et al. (2019). *BERT: Pre-training of Deep Bidirectional Transformers for
+  Language Understanding.*
+- Beltagy, Lo y Cohan (2019). *SciBERT: A Pretrained Language Model for Scientific
+  Text.*
+- Pennington, Socher y Manning (2014). *GloVe: Global Vectors for Word
+  Representation.*
+- spaCy (Explosion), modelo `en_core_web_sm`.
+- Wolf et al. (2020). *Transformers: State-of-the-Art Natural Language Processing.*
+
